@@ -1,4 +1,4 @@
-use crate::model::{
+use crate::models::{
     default_integrations, AppPreferences, GitHost, IntegrationProvider, PersistedState, Profile,
     ProviderIntegration, RecentRepo, RepoTab,
 };
@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::path::{Path, PathBuf};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 pub struct ConfigDatabase {
     db_path: PathBuf,
@@ -84,6 +84,7 @@ impl ConfigDatabase {
               id TEXT PRIMARY KEY,
               position INTEGER NOT NULL,
               name TEXT NOT NULL,
+              profile_avatar_path TEXT NOT NULL DEFAULT '',
               host TEXT NOT NULL,
               host_domain TEXT NOT NULL,
               author_name TEXT NOT NULL,
@@ -132,6 +133,8 @@ impl ConfigDatabase {
             "#,
         )?;
 
+        self.ensure_profile_avatar_column(connection)?;
+
         connection.execute(
             "INSERT INTO schema_meta(key, value) VALUES ('schema_version', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -148,6 +151,28 @@ impl ConfigDatabase {
             })
             .optional()?;
         Ok(next_id.is_some())
+    }
+
+    fn ensure_profile_avatar_column(&self, connection: &Connection) -> Result<()> {
+        let mut statement = connection.prepare("PRAGMA table_info(profiles)")?;
+        let column_rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+        let mut has_profile_avatar_path = false;
+
+        for column_name in column_rows {
+            if column_name? == "profile_avatar_path" {
+                has_profile_avatar_path = true;
+                break;
+            }
+        }
+
+        if !has_profile_avatar_path {
+            connection.execute(
+                "ALTER TABLE profiles ADD COLUMN profile_avatar_path TEXT NOT NULL DEFAULT ''",
+                [],
+            )?;
+        }
+
+        Ok(())
     }
 
     fn migrate_legacy_json_if_needed(&self, connection: &mut Connection) -> Result<()> {
@@ -212,7 +237,7 @@ impl ConfigDatabase {
             .unwrap_or_default();
 
         let mut profiles_stmt = connection.prepare(
-            "SELECT id, name, host, host_domain, author_name, author_email,
+            "SELECT id, name, profile_avatar_path, host, host_domain, author_name, author_email,
                     use_ssh_agent, ssh_private_key_path, ssh_public_key_path,
                     use_git_credential_manager, ssh_command, source, source_ref, active_tab_id
              FROM profiles
@@ -224,20 +249,21 @@ impl ConfigDatabase {
             Ok(Profile {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                host: parse_git_host(&row.get::<_, String>(2)?),
-                host_domain: row.get(3)?,
-                author_name: row.get(4)?,
-                author_email: row.get(5)?,
-                use_ssh_agent: row.get::<_, i64>(6)? != 0,
-                ssh_private_key_path: row.get(7)?,
-                ssh_public_key_path: row.get(8)?,
-                use_git_credential_manager: row.get::<_, i64>(9)? != 0,
-                ssh_command: row.get(10)?,
+                profile_avatar_path: row.get(2)?,
+                host: parse_git_host(&row.get::<_, String>(3)?),
+                host_domain: row.get(4)?,
+                author_name: row.get(5)?,
+                author_email: row.get(6)?,
+                use_ssh_agent: row.get::<_, i64>(7)? != 0,
+                ssh_private_key_path: row.get(8)?,
+                ssh_public_key_path: row.get(9)?,
+                use_git_credential_manager: row.get::<_, i64>(10)? != 0,
+                ssh_command: row.get(11)?,
                 integrations: Vec::new(),
-                source: row.get(11)?,
-                source_ref: row.get(12)?,
+                source: row.get(12)?,
+                source_ref: row.get(13)?,
                 tabs: Vec::new(),
-                active_tab_id: row.get(13)?,
+                active_tab_id: row.get(14)?,
             })
         })?;
 
@@ -364,14 +390,15 @@ impl ConfigDatabase {
         for (profile_index, profile) in state.profiles.iter().enumerate() {
             transaction.execute(
                 "INSERT INTO profiles(
-                    id, position, name, host, host_domain, author_name, author_email,
+                    id, position, name, profile_avatar_path, host, host_domain, author_name, author_email,
                     use_ssh_agent, ssh_private_key_path, ssh_public_key_path,
                     use_git_credential_manager, ssh_command, source, source_ref, active_tab_id
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     profile.id,
                     profile_index as i64,
                     profile.name,
+                    profile.profile_avatar_path,
                     format_git_host(profile.host),
                     profile.host_domain,
                     profile.author_name,

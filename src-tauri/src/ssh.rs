@@ -1,4 +1,4 @@
-use crate::model::Profile;
+use crate::models::Profile;
 use crate::{APP_AUTHOR, APP_ORG};
 use anyhow::{anyhow, bail, Result};
 use directories::ProjectDirs;

@@ -1,5 +1,5 @@
 use crate::git::{self, GitIdentity, SnapshotOptions};
-use crate::model::{PersistedState, RecentRepo, RepoTab};
+use crate::models::{PersistedState, RecentRepo, RepoTab};
 use crate::ssh;
 use crate::storage;
 use crate::{APP_AUTHOR, APP_ORG};
@@ -80,7 +80,7 @@ impl Store {
     }
 
     pub(crate) fn add_repo_tab(&mut self, profile_id: &str, repo_path: &str) -> Result<RepoTab> {
-        git::validate_repo(repo_path)?;
+        git::utils::validate_repo(repo_path)?;
         let profile_idx = self.profile_index(profile_id)?;
         if let Some(existing) = self.persisted.profiles[profile_idx]
             .tabs

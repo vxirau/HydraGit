@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { RepoSnapshot } from "../../types";
+import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
 
 interface CommandBarProps {
   activeSnapshot?: RepoSnapshot;
@@ -26,6 +27,8 @@ export function CommandBar({
   onCreateBranch,
 }: CommandBarProps) {
   const [branchDraft, setBranchDraft] = useState("");
+  const branchMenuRef = useRef<HTMLDetailsElement>(null);
+  useDismissibleDetails(branchMenuRef, () => setBranchDraft(""));
   const sortedBranches = useMemo(
     () =>
       [...(activeSnapshot?.branches ?? [])].sort((left, right) => {
@@ -40,10 +43,17 @@ export function CommandBar({
     [activeSnapshot?.branches],
   );
 
+  function closeBranchMenu() {
+    if (branchMenuRef.current) {
+      branchMenuRef.current.open = false;
+    }
+    setBranchDraft("");
+  }
+
   return (
     <section className="commandBar">
       <div className="commandContext">
-        <details className="branchMenu">
+        <details ref={branchMenuRef} className="branchMenu">
           <summary className="contextPill branchMenuTrigger">
             <div className="contextIcon">
               <BranchIcon />
@@ -82,7 +92,7 @@ export function CommandBar({
                     return;
                   }
                   onCreateBranch(nextBranch);
-                  setBranchDraft("");
+                  closeBranchMenu();
                 }}
               >
                 Create
@@ -95,7 +105,10 @@ export function CommandBar({
                   key={branch.name}
                   className={`branchMenuItem ${branch.head ? "isCurrent" : ""}`}
                   type="button"
-                  onClick={() => onCheckoutBranch(branch.name)}
+                  onClick={() => {
+                    onCheckoutBranch(branch.name);
+                    closeBranchMenu();
+                  }}
                 >
                   <div>
                     <strong>{branch.name}</strong>

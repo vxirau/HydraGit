@@ -1,4 +1,6 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import type { GitHost, Profile, ProfileInput } from "../../types";
+import { ProfileAvatar } from "../shared/ProfileAvatar";
 import { hostLabels } from "./settingsShared";
 
 interface ProfilesSettingsSectionProps {
@@ -36,6 +38,32 @@ export function ProfilesSettingsSection({
 }: ProfilesSettingsSectionProps) {
   const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId) ?? null;
   const creatingNewProfile = selectedProfile == null;
+  const previewProfile = {
+    name: profileDraft.name.trim() || selectedProfile?.name || "Profile",
+    profile_avatar_path: profileDraft.profile_avatar_path,
+  };
+
+  async function chooseProfileAvatar() {
+    const selectedPath = await open({
+      directory: false,
+      multiple: false,
+      filters: [
+        {
+          name: "Images",
+          extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "icns"],
+        },
+      ],
+    });
+
+    if (typeof selectedPath !== "string" || !selectedPath.trim()) {
+      return;
+    }
+
+    onProfileDraftChange({
+      ...profileDraft,
+      profile_avatar_path: selectedPath,
+    });
+  }
 
   return (
     <>
@@ -43,7 +71,6 @@ export function ProfilesSettingsSection({
         <div>
           <div className="sectionTitle">Identity</div>
           <h3>Profiles</h3>
-          <p>Manage Git identities, provider settings, and profile-scoped workspaces from one place.</p>
         </div>
         <button className="primaryButton" type="button" onClick={onStartNewProfile}>
           New Profile
@@ -71,9 +98,10 @@ export function ProfilesSettingsSection({
                   onClick={() => onSelectProfileId(profile.id)}
                 >
                   <div className="settingsRowIdentity">
-                    <span className="settingsProviderBadge" aria-hidden="true">
-                      {profile.name.slice(0, 1).toUpperCase() || "P"}
-                    </span>
+                    <ProfileAvatar
+                      profile={profile}
+                      className="settingsProviderBadge settingsProviderAvatar"
+                    />
                     <div>
                       <strong>{profile.name}</strong>
                       <span className="settingsRowMetaText">
@@ -96,11 +124,6 @@ export function ProfilesSettingsSection({
           <div className="settingsProfileEditorHeader">
             <div>
               <h3>{creatingNewProfile ? "Create Profile" : profileDraft.name || "Edit Profile"}</h3>
-              <p>
-                {creatingNewProfile
-                  ? "Set up a new Git identity and isolated tab workspace."
-                  : "Update the identity and provider details used by this profile."}
-              </p>
             </div>
             {!creatingNewProfile && selectedProfile && selectedProfile.id !== activeProfile?.id ? (
               <button
@@ -130,6 +153,38 @@ export function ProfilesSettingsSection({
           </div>
 
           <div className="fieldGrid">
+            <label className="fieldSpan">
+              <span>Profile picture</span>
+              <div className="settingsAvatarField">
+                <ProfileAvatar
+                  profile={previewProfile}
+                  className="settingsProfileAvatarPreview"
+                />
+                <div className="settingsAvatarFieldBody">
+                  <span className="settingsAvatarPath">
+                    {profileDraft.profile_avatar_path || "No image selected"}
+                  </span>
+                  <div className="settingsAvatarActions">
+                    <button className="secondaryButton" type="button" onClick={() => void chooseProfileAvatar()}>
+                      Choose Image
+                    </button>
+                    <button
+                      className="secondaryButton"
+                      type="button"
+                      onClick={() =>
+                        onProfileDraftChange({
+                          ...profileDraft,
+                          profile_avatar_path: "",
+                        })
+                      }
+                      disabled={!profileDraft.profile_avatar_path}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </label>
             <label>
               <span>Profile name</span>
               <input

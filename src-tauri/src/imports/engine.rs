@@ -1,10 +1,4 @@
-use crate::git;
-use crate::gitkraken;
-use crate::gitnuro;
-use crate::import_source::{self, ImportSource};
-use crate::lithiumgit;
-use crate::model::{default_integrations, PersistedState, Profile};
-use crate::sourcegit;
+use crate::models::{default_integrations, GitHost, PersistedState, Profile};
 use crate::state::{normalize_repo_path, AppState, Store};
 use crate::{APP_AUTHOR, APP_ORG};
 use anyhow::Result;
@@ -13,65 +7,68 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
+use super::source::{self, ImportSource};
+use super::{gitkraken, gitnuro, lithiumgit, sourcegit};
+
 #[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct ImportResult {
-    pub(crate) state: PersistedState,
-    pub(crate) source_key: String,
-    pub(crate) imported_profiles: usize,
-    pub(crate) imported_tabs: usize,
-    pub(crate) skipped_paths: Vec<String>,
+pub struct ImportResult {
+    pub state: PersistedState,
+    pub source_key: String,
+    pub imported_profiles: usize,
+    pub imported_tabs: usize,
+    pub skipped_paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct ImportRequest {
-    pub(crate) source_key: String,
-    pub(crate) profiles: Vec<ImportSelection>,
+pub struct ImportRequest {
+    pub source_key: String,
+    pub profiles: Vec<ImportSelection>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct BatchImportRequest {
-    pub(crate) imports: Vec<ImportRequest>,
+pub struct BatchImportRequest {
+    pub imports: Vec<ImportRequest>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct BatchImportResult {
-    pub(crate) state: PersistedState,
-    pub(crate) imported_profiles: usize,
-    pub(crate) imported_tabs: usize,
-    pub(crate) skipped_paths: Vec<String>,
-    pub(crate) results: Vec<ImportResultSummary>,
+pub struct BatchImportResult {
+    pub state: PersistedState,
+    pub imported_profiles: usize,
+    pub imported_tabs: usize,
+    pub skipped_paths: Vec<String>,
+    pub results: Vec<ImportResultSummary>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct ImportResultSummary {
-    pub(crate) source_key: String,
-    pub(crate) imported_profiles: usize,
-    pub(crate) imported_tabs: usize,
-    pub(crate) skipped_paths: Vec<String>,
+pub struct ImportResultSummary {
+    pub source_key: String,
+    pub imported_profiles: usize,
+    pub imported_tabs: usize,
+    pub skipped_paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct ImportSelection {
-    pub(crate) source_ref: String,
-    pub(crate) selected: bool,
-    pub(crate) name: String,
-    pub(crate) host: crate::model::GitHost,
-    pub(crate) host_domain: String,
-    pub(crate) author_name: String,
-    pub(crate) author_email: String,
-    pub(crate) repos: Vec<ImportRepoSelection>,
+pub struct ImportSelection {
+    pub source_ref: String,
+    pub selected: bool,
+    pub name: String,
+    pub host: GitHost,
+    pub host_domain: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub repos: Vec<ImportRepoSelection>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct ImportRepoSelection {
-    pub(crate) path: String,
-    pub(crate) selected: bool,
+pub struct ImportRepoSelection {
+    pub path: String,
+    pub selected: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct ImportSourceInfo {
-    pub(crate) key: String,
-    pub(crate) label: String,
+pub struct ImportSourceInfo {
+    pub key: String,
+    pub label: String,
 }
 
 fn import_sources() -> Vec<Box<dyn ImportSource>> {
@@ -87,7 +84,7 @@ fn find_import_source(key: &str) -> Option<Box<dyn ImportSource>> {
     import_sources().into_iter().find(|source| source.key() == key)
 }
 
-pub(crate) fn list_import_sources() -> Vec<ImportSourceInfo> {
+pub fn list_import_sources() -> Vec<ImportSourceInfo> {
     import_sources()
         .iter()
         .map(|source| ImportSourceInfo {
@@ -97,7 +94,7 @@ pub(crate) fn list_import_sources() -> Vec<ImportSourceInfo> {
         .collect()
 }
 
-pub(crate) async fn preview_import(source_key: String) -> Result<import_source::ImportData, String> {
+pub async fn preview_import(source_key: String) -> Result<source::ImportData, String> {
     let home_dir = std::env::var_os("HOME")
         .map(PathBuf::from)
         .ok_or_else(|| "Unable to determine the current home directory".to_owned())?;
@@ -117,7 +114,7 @@ pub(crate) async fn preview_import(source_key: String) -> Result<import_source::
     Ok(import_data)
 }
 
-pub(crate) async fn apply_imports(
+pub async fn apply_imports(
     state: State<'_, AppState>,
     input: BatchImportRequest,
 ) -> Result<BatchImportResult, String> {
@@ -170,6 +167,8 @@ fn apply_single_import(
     input: ImportRequest,
     first_imported_profile_id: &mut Option<String>,
 ) -> Result<ImportResult> {
+    use crate::git::utils::validate_repo;
+
     let import_snapshot = input.clone();
     let source_key = input.source_key.clone();
     let mut imported_profiles = 0usize;
@@ -191,7 +190,7 @@ fn apply_single_import(
 
         let mut validated_repo_paths = Vec::new();
         for repo_path in selected_repo_paths {
-            if git::validate_repo(&repo_path).is_ok() {
+            if validate_repo(&repo_path).is_ok() {
                 validated_repo_paths.push(repo_path);
             } else {
                 skipped_paths.push(repo_path);
@@ -205,6 +204,7 @@ fn apply_single_import(
         let profile = Profile {
             id: store.persisted.alloc_id("profile"),
             name: imported.name.trim().to_owned(),
+            profile_avatar_path: String::new(),
             host: imported.host,
             host_domain: imported.host_domain.trim().to_owned(),
             author_name: imported.author_name.trim().to_owned(),

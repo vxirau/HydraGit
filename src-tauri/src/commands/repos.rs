@@ -1,5 +1,8 @@
-use crate::git::{self, CommitDetails, ConflictFile, ConflictSide, GitIdentity, RepoSnapshot, SnapshotOptions};
-use crate::model::{AppPreferences, PersistedState};
+use crate::git::{
+    branching, commit, history, staging, utils, CommitDetails, ConflictFile, ConflictSide,
+    GitIdentity, RepoSnapshot, SnapshotOptions,
+};
+use crate::models::{AppPreferences, PersistedState};
 use crate::state::AppState;
 use anyhow::Result;
 use std::path::Path;
@@ -43,7 +46,7 @@ pub async fn clone_repo(
     let destination = Path::new(&destination_parent).join(folder_name.trim());
     let destination_string = destination.to_string_lossy().to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        git::clone_repo(&url, &destination_string, &identity)
+        utils::clone_repo(&url, &destination_string, &identity)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -83,7 +86,7 @@ pub async fn init_repo(
     let destination = Path::new(&destination_parent).join(folder_name.trim());
     let destination_string = destination.to_string_lossy().to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        git::init_repo(&destination_string, &identity, &default_branch_name)
+        commit::init_repo(&destination_string, &identity, &default_branch_name)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -159,7 +162,7 @@ pub async fn load_repo_snapshot(
             .map_err(|_| "State lock poisoned".to_owned())?;
         store.snapshot_options()
     };
-    tauri::async_runtime::spawn_blocking(move || git::load_snapshot(&repo_path, snapshot_options))
+    tauri::async_runtime::spawn_blocking(move || history::load_snapshot(&repo_path, snapshot_options))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
@@ -174,7 +177,7 @@ pub async fn load_commit_details(
 ) -> Result<CommitDetails, String> {
     let _ = state;
     let _ = profile_id;
-    tauri::async_runtime::spawn_blocking(move || git::load_commit_details(&repo_path, &commit_hash))
+    tauri::async_runtime::spawn_blocking(move || history::load_commit_details(&repo_path, &commit_hash))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
@@ -195,7 +198,7 @@ pub async fn resolve_conflict_side(
     };
 
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::resolve_conflict_side(
+        staging::resolve_conflict_side(
             &repo_path,
             &identity,
             &file_path,
@@ -215,7 +218,7 @@ pub async fn fetch_repo(
     repo_path: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, |identity, repo_path, preferences| {
-        git::fetch(
+        utils::fetch(
             &repo_path,
             &identity,
             SnapshotOptions {
@@ -234,7 +237,7 @@ pub async fn push_repo(
     repo_path: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, |identity, repo_path, preferences| {
-        git::push(
+        utils::push(
             &repo_path,
             &identity,
             SnapshotOptions {
@@ -252,7 +255,7 @@ pub async fn stage_all_changes(
     repo_path: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, |identity, repo_path, preferences| {
-        git::stage_all(
+        staging::stage_all(
             &repo_path,
             &identity,
             SnapshotOptions {
@@ -271,7 +274,7 @@ pub async fn stage_file_change(
     file_path: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::stage_file(
+        staging::stage_file(
             &repo_path,
             &identity,
             &file_path,
@@ -291,7 +294,7 @@ pub async fn unstage_file_change(
     file_path: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::unstage_file(
+        staging::unstage_file(
             &repo_path,
             &identity,
             &file_path,
@@ -311,7 +314,7 @@ pub async fn checkout_branch(
     branch_name: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::checkout_branch(
+        branching::checkout_branch(
             &repo_path,
             &identity,
             &branch_name,
@@ -331,7 +334,7 @@ pub async fn checkout_commit(
     commit_hash: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::checkout_commit(
+        branching::checkout_commit(
             &repo_path,
             &identity,
             &commit_hash,
@@ -352,7 +355,7 @@ pub async fn create_branch(
     start_point: Option<String>,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::create_branch(
+        branching::create_branch(
             &repo_path,
             &identity,
             &branch_name,
@@ -374,7 +377,7 @@ pub async fn commit_changes(
     description: String,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::commit(
+        commit::commit(
             &repo_path,
             &identity,
             &summary,
@@ -396,7 +399,7 @@ pub async fn load_conflict_file(
 ) -> Result<ConflictFile, String> {
     let _ = state;
     let _ = profile_id;
-    tauri::async_runtime::spawn_blocking(move || git::load_conflict_file(&repo_path, &file_path))
+    tauri::async_runtime::spawn_blocking(move || staging::load_conflict_file(&repo_path, &file_path))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
@@ -412,7 +415,7 @@ pub async fn save_conflict_resolution(
     stage_after: bool,
 ) -> Result<RepoSnapshot, String> {
     run_repo_action(state, profile_id, repo_path, move |identity, repo_path, preferences| {
-        git::save_conflict_resolution(
+        staging::save_conflict_resolution(
             &repo_path,
             &identity,
             &file_path,

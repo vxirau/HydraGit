@@ -173,11 +173,18 @@ export function CommitGraph({
           </button>
           <div className="commitContextMenuDivider" />
           <button type="button" className="commitContextMenuItem" disabled>
+            Create worktree from this commit
+          </button>
+          <button type="button" className="commitContextMenuItem" disabled>
             Cherry-pick commit
           </button>
           <button type="button" className="commitContextMenuItem" disabled>
             Revert commit
           </button>
+          <button type="button" className="commitContextMenuItem" disabled>
+            Compare against working directory
+          </button>
+          <div className="commitContextMenuDivider" />
           <button type="button" className="commitContextMenuItem" disabled>
             Create tag here
           </button>

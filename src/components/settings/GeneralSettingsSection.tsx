@@ -21,7 +21,6 @@ export function GeneralSettingsSection({
         <div>
           <div className="sectionTitle">Preferences</div>
           <h3>General</h3>
-          <p>Persisted desktop defaults for graph loading, fetch behavior, and repository creation.</p>
         </div>
       </div>
 

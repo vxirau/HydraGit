@@ -1,0 +1,391 @@
+use crate::git::{
+    BranchInfo, CommitDetails, CommitFileChange, FileChange, GitIdentity, HistoryEntry, HistoryRef,
+    HistoryRefKind, RepoSnapshot, SnapshotOptions,
+};
+use anyhow::{anyhow, Result};
+
+pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapshot> {
+    super::utils::validate_repo(path)?;
+    let status_output = super::utils::run_git(
+        Some(path),
+        &GitIdentity::default(),
+        ["status", "--porcelain=v1", "--branch"],
+    )?;
+    let branches_output = super::utils::run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(HEAD)%09%(refname:short)%09%(upstream:short)",
+            "refs/heads",
+        ],
+    )?;
+    let history_output = super::utils::run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "log",
+            "--graph",
+            "--decorate=short",
+            "--date=short",
+            "--all",
+            "-n",
+            &options.commit_limit.max(50).min(5000).to_string(),
+            "--pretty=format:%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%d",
+        ],
+    )?;
+
+    let mut snapshot = RepoSnapshot::default();
+    parse_status(&status_output, &mut snapshot);
+    snapshot.branches = parse_branches(&branches_output);
+    snapshot.history = parse_history(&history_output);
+    Ok(snapshot)
+}
+
+pub fn load_commit_details(path: &str, commit_hash: &str) -> Result<CommitDetails> {
+    super::utils::validate_repo(path)?;
+
+    let metadata_output = super::utils::run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "show",
+            "-s",
+            "--date=iso",
+            "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%b%x1f%P%x1f%d",
+            commit_hash,
+        ],
+    )?;
+    let file_output = super::utils::run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "show",
+            "--numstat",
+            "--format=",
+            "--find-renames",
+            commit_hash,
+        ],
+    )?;
+    let status_output = super::utils::run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-status",
+            "-r",
+            commit_hash,
+        ],
+    )?;
+
+    parse_commit_details(&metadata_output, &file_output, &status_output)
+}
+
+fn parse_status(output: &str, snapshot: &mut RepoSnapshot) {
+    for line in output.lines() {
+        if let Some(rest) = line.strip_prefix("## ") {
+            parse_branch_header(rest, snapshot);
+            continue;
+        }
+
+        if line.len() < 4 {
+            continue;
+        }
+
+        let code = &line[..2];
+        if code == "!!" {
+            continue;
+        }
+
+        let path = line[3..].trim().to_owned();
+        if code.contains('U') {
+            snapshot.conflicted.push(FileChange {
+                path,
+                status: "Conflict".to_owned(),
+            });
+            continue;
+        }
+
+        let staged = matches!(code.as_bytes()[0] as char, 'M' | 'A' | 'D' | 'R' | 'C');
+        let unstaged = code == "??" || matches!(code.as_bytes()[1] as char, 'M' | 'D');
+
+        if staged {
+            snapshot.staged.push(FileChange {
+                path: path.clone(),
+                status: describe_change(code),
+            });
+        }
+
+        if unstaged {
+            snapshot.unstaged.push(FileChange {
+                path,
+                status: describe_change(code),
+            });
+        }
+    }
+}
+
+fn parse_branch_header(header: &str, snapshot: &mut RepoSnapshot) {
+    if let Some(branch) = header.strip_prefix("Initial commit on ") {
+        snapshot.head_branch = branch.to_owned();
+        return;
+    }
+
+    if let Some(branch) = header.strip_prefix("No commits yet on ") {
+        snapshot.head_branch = branch.to_owned();
+        return;
+    }
+
+    let primary = header.split(" [").next().unwrap_or(header);
+    if let Some((branch, upstream)) = primary.split_once("...") {
+        snapshot.head_branch = branch.to_owned();
+        snapshot.upstream = Some(upstream.to_owned());
+    } else {
+        snapshot.head_branch = primary.to_owned();
+    }
+
+    if let Some(metrics) = header.split(" [").nth(1) {
+        let metrics = metrics.trim_end_matches(']');
+        for item in metrics.split(", ") {
+            if let Some(value) = item.strip_prefix("ahead ") {
+                snapshot.ahead = value.parse().unwrap_or(0);
+            } else if let Some(value) = item.strip_prefix("behind ") {
+                snapshot.behind = value.parse().unwrap_or(0);
+            }
+        }
+    }
+}
+
+fn parse_branches(output: &str) -> Vec<BranchInfo> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            let head = parts.next()?.trim() == "*";
+            let name = parts.next()?.trim().to_owned();
+            let upstream = parts
+                .next()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+
+            Some(BranchInfo {
+                name,
+                upstream,
+                head,
+            })
+        })
+        .collect()
+}
+
+fn parse_history(output: &str) -> Vec<HistoryEntry> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\x1f');
+            let graph = parts.next()?.to_owned();
+            let hash = parts.next()?.to_owned();
+            let author = parts.next()?.to_owned();
+            let author_email = parts.next()?.to_owned();
+            let date = parts.next()?.to_owned();
+            let subject = parts.next()?.to_owned();
+            let decorations = parts.next().unwrap_or_default().trim().to_owned();
+            let refs = parse_refs(&decorations);
+
+            Some(HistoryEntry {
+                graph,
+                hash,
+                author,
+                author_email,
+                date,
+                subject,
+                decorations,
+                refs,
+            })
+        })
+        .collect()
+}
+
+fn parse_commit_details(
+    metadata_output: &str,
+    file_output: &str,
+    status_output: &str,
+) -> Result<CommitDetails> {
+    let mut parts = metadata_output.trim_end().split('\x1f');
+    let hash = parts
+        .next()
+        .ok_or_else(|| anyhow!("Missing commit hash in commit details"))?
+        .to_owned();
+    let short_hash = parts.next().unwrap_or_default().to_owned();
+    let author = parts.next().unwrap_or_default().to_owned();
+    let author_email = parts.next().unwrap_or_default().to_owned();
+    let date = parts.next().unwrap_or_default().to_owned();
+    let subject = parts.next().unwrap_or_default().to_owned();
+    let body = parts.next().unwrap_or_default().trim().to_owned();
+    let parents = parts
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let decorations = parts.next().unwrap_or_default().trim().to_owned();
+    let refs = parse_refs(&decorations);
+
+    let mut status_by_path = std::collections::HashMap::new();
+    for line in status_output.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut columns = line.split('\t');
+        let raw_status = columns.next().unwrap_or_default().trim();
+        let status = decode_name_status(raw_status);
+        let path = columns.last().unwrap_or_default().trim();
+        if path.is_empty() {
+            continue;
+        }
+        status_by_path.insert(path.to_owned(), status);
+    }
+
+    let mut additions = 0usize;
+    let mut deletions = 0usize;
+    let mut files = Vec::new();
+    for line in file_output.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        let mut columns = line.split('\t');
+        let added_raw = columns.next().unwrap_or("0").trim();
+        let deleted_raw = columns.next().unwrap_or("0").trim();
+        let path = columns.last().unwrap_or_default().trim();
+        if path.is_empty() {
+            continue;
+        }
+
+        let file_additions = parse_numstat_value(added_raw);
+        let file_deletions = parse_numstat_value(deleted_raw);
+        additions += file_additions;
+        deletions += file_deletions;
+
+        files.push(CommitFileChange {
+            path: path.to_owned(),
+            status: status_by_path
+                .get(path)
+                .cloned()
+                .unwrap_or_else(|| "Modified".to_owned()),
+            additions: file_additions,
+            deletions: file_deletions,
+        });
+    }
+
+    Ok(CommitDetails {
+        hash,
+        short_hash,
+        subject,
+        body,
+        author,
+        author_email,
+        date,
+        parents,
+        refs,
+        changed_files: files.len(),
+        additions,
+        deletions,
+        files,
+    })
+}
+
+fn parse_numstat_value(value: &str) -> usize {
+    if value == "-" {
+        0
+    } else {
+        value.parse().unwrap_or(0)
+    }
+}
+
+fn decode_name_status(status: &str) -> String {
+    match status.chars().next().unwrap_or('M') {
+        'A' => "Added".to_owned(),
+        'D' => "Deleted".to_owned(),
+        'R' => "Renamed".to_owned(),
+        'C' => "Copied".to_owned(),
+        'T' => "Type changed".to_owned(),
+        'M' => "Modified".to_owned(),
+        _ => "Modified".to_owned(),
+    }
+}
+
+fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
+    let trimmed = decorations
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches(')')
+        .trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+
+    let mut refs = Vec::new();
+    for token in trimmed.split(',').map(str::trim).filter(|token| !token.is_empty()) {
+        if let Some((left, right)) = token.split_once(" -> ") {
+            if left == "HEAD" {
+                refs.push(HistoryRef {
+                    name: right.trim().to_owned(),
+                    kind: classify_ref(right.trim()),
+                    current: true,
+                });
+                continue;
+            }
+
+            if left.ends_with("/HEAD") {
+                refs.push(HistoryRef {
+                    name: right.trim().to_owned(),
+                    kind: classify_ref(right.trim()),
+                    current: false,
+                });
+                continue;
+            }
+        }
+
+        refs.push(HistoryRef {
+            name: token.to_owned(),
+            kind: classify_ref(token),
+            current: false,
+        });
+    }
+
+    refs
+}
+
+fn classify_ref(token: &str) -> HistoryRefKind {
+    if token == "HEAD" {
+        HistoryRefKind::Head
+    } else if let Some(rest) = token.strip_prefix("tag: ") {
+        if !rest.trim().is_empty() {
+            HistoryRefKind::Tag
+        } else {
+            HistoryRefKind::Other
+        }
+    } else if token.contains('/') {
+        HistoryRefKind::RemoteBranch
+    } else if token.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')) {
+        HistoryRefKind::LocalBranch
+    } else {
+        HistoryRefKind::Other
+    }
+}
+
+fn describe_change(code: &str) -> String {
+    match code {
+        "??" => "Untracked".to_owned(),
+        "M " | "MM" | " M" => "Modified".to_owned(),
+        "A " | "AM" => "Added".to_owned(),
+        "D " | " D" => "Deleted".to_owned(),
+        "R " | "RM" => "Renamed".to_owned(),
+        "C " => "Copied".to_owned(),
+        other => other.to_owned(),
+    }
+}

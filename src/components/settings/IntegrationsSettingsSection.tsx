@@ -53,10 +53,6 @@ export function IntegrationsSettingsSection({
         <div>
           <div className="sectionTitle">Connected Services</div>
           <h3>Integrations</h3>
-          <p>
-            Store provider connection details per profile so GitHub, GitLab, Bitbucket, Azure,
-            Jira, and Trello contexts stay separated.
-          </p>
         </div>
       </div>
 
@@ -97,11 +93,6 @@ export function IntegrationsSettingsSection({
           <div className="settingsProfileEditorHeader">
             <div>
               <h3>{integrationLabels[selectedIntegrationProvider]}</h3>
-              <p>
-                {selectedIntegration.connected
-                  ? "This provider is currently connected for the active profile."
-                  : "Configure a provider account for the active profile."}
-              </p>
             </div>
             {selectedIntegration.connected ? (
               <span className="settingsConnectionBadge isConnected">Connected</span>
@@ -173,16 +164,8 @@ export function IntegrationsSettingsSection({
                     }
                     placeholder="Paste a token for this provider"
                   />
-                  <small>Stored locally for now. A later pass can move this into the macOS keychain.</small>
+                  <small>Stored locally for now.</small>
                 </label>
-              </div>
-
-              <div className="newTabInfoCard settingsIntegrationMetaCard">
-                <div className="sectionTitle">Scope</div>
-                <p>
-                  This connection belongs only to <strong>{profile.name}</strong>. Switching profiles
-                  will switch provider accounts with it.
-                </p>
               </div>
             </>
           )}

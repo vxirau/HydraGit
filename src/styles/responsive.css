@@ -114,6 +114,10 @@
     grid-template-columns: 1fr;
   }
 
+  .settingsAvatarField {
+    grid-template-columns: 1fr;
+  }
+
   .mergeLegend {
     display: none;
   }

@@ -1,4 +1,4 @@
-use crate::model::{
+use crate::models::{
     default_integrations, CreateProfileInput, DisconnectIntegrationInput, PersistedState, Profile,
     ProviderIntegration, UpdateIntegrationInput, UpdateProfileInput, UpdateProfileSshInput,
     ALL_INTEGRATION_PROVIDERS,
@@ -25,6 +25,7 @@ pub async fn create_profile(
     let profile = Profile {
         id: store.persisted.alloc_id("profile"),
         name: input.name.trim().to_owned(),
+        profile_avatar_path: input.profile_avatar_path.trim().to_owned(),
         host: input.host,
         host_domain: input.host_domain.trim().to_owned(),
         author_name: input.author_name.trim().to_owned(),
@@ -66,6 +67,7 @@ pub async fn update_profile(
         .map_err(|error| error.to_string())?;
     let profile = &mut store.persisted.profiles[profile_idx];
     profile.name = input.name.trim().to_owned();
+    profile.profile_avatar_path = input.profile_avatar_path.trim().to_owned();
     profile.host = input.host;
     profile.host_domain = input.host_domain.trim().to_owned();
     profile.author_name = input.author_name.trim().to_owned();

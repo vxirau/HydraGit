@@ -50,6 +50,7 @@ body,
 
 body {
   overflow: auto;
+  overflow-x: hidden;
   font-size: 0.95rem;
   background:
     radial-gradient(circle at top left, rgba(101, 244, 173, 0.09), transparent 22%),
@@ -101,6 +102,7 @@ select:focus {
   padding: 0.85rem;
   gap: 0.75rem;
   overflow: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.015), transparent 24%);
 }
@@ -164,9 +166,9 @@ select:focus {
 .commandBar {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.55rem;
   border-radius: var(--radius-xl);
-  padding: 0.72rem 0.82rem;
+  padding: 0.34rem 0.46rem;
 }
 
 .topChrome {
@@ -205,7 +207,26 @@ select:focus {
 .topChromeActions {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
+  gap: 0.45rem;
+}
+
+.profileAvatar {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: rgba(101, 244, 173, 0.18);
+  color: var(--accent);
+  font-family: "Space Mono", monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.profileAvatarImage {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
 }
 
 .profileRail,
@@ -232,9 +253,9 @@ select:focus {
 .profileMenuTrigger {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
+  gap: 0.45rem;
   min-width: 0;
-  padding: 0.48rem 0.7rem;
+  padding: 0.26rem 0.5rem;
   border-radius: var(--radius-md);
   list-style: none;
   background: rgba(255, 255, 255, 0.03);
@@ -248,40 +269,34 @@ select:focus {
 }
 
 .profileMenuAvatar {
-  display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-sm);
-  background: rgba(101, 244, 173, 0.18);
-  color: var(--accent);
-  font-family: "Space Mono", monospace;
-  font-size: 0.88rem;
-  font-weight: 700;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 0.5rem;
 }
 
 .profileMenuLabel {
-  max-width: 11rem;
+  max-width: 10rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: 0.82rem;
 }
 
 .profileMenuChevron {
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.68rem;
 }
 
 .profileMenuCard {
   position: absolute;
-  top: calc(100% + 0.65rem);
+  top: calc(100% + 0.4rem);
   right: 0;
   z-index: 45;
   display: grid;
-  gap: 0.95rem;
-  width: min(22rem, calc(100vw - 2rem));
-  padding: 1rem;
-  border-radius: var(--radius-xl);
+  gap: 0.8rem;
+  width: min(20rem, calc(100vw - 1rem));
+  padding: 0.8rem;
+  border-radius: 14px;
   background: rgba(16, 20, 19, 0.98);
   border: 1px solid var(--panel-border);
   box-shadow: var(--shadow);
@@ -292,13 +307,72 @@ select:focus {
 .profileMenuIdentity,
 .profileMenuActions {
   display: grid;
-  gap: 0.45rem;
+  gap: 0.35rem;
+}
+
+.profileMenuCurrent,
+.profileMenuOption {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.profileMenuCurrent {
+  padding: 0.18rem 0;
+}
+
+.profileMenuCurrentAvatar,
+.profileMenuOptionAvatar {
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.6rem;
+}
+
+.profileMenuCurrentMeta,
+.profileMenuOptionMeta {
+  min-width: 0;
+}
+
+.profileMenuCurrentMeta strong,
+.profileMenuOptionMeta strong {
+  display: block;
+  color: var(--text);
+}
+
+.profileMenuCurrentMeta span,
+.profileMenuOptionMeta span {
+  display: block;
+  margin-top: 0.12rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.profileMenuOptions {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.profileMenuOption {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  color: var(--text);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.profileMenuOption.isActive,
+.profileMenuOption:hover {
+  border-color: rgba(101, 244, 173, 0.24);
+  background: rgba(101, 244, 173, 0.08);
 }
 
 .profileMenuSectionLabel {
   color: var(--muted);
   font-family: "Space Mono", monospace;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -317,7 +391,7 @@ select:focus {
 
 .profileMenuAction {
   width: 100%;
-  padding: 0.72rem 0.85rem;
+  padding: 0.62rem 0.72rem;
   border-radius: var(--radius-md);
   text-align: left;
   color: var(--text);
@@ -380,13 +454,13 @@ select:focus {
 .chromeIconButton {
   display: grid;
   place-items: center;
-  width: 2.9rem;
-  height: 2.9rem;
+  width: 2.15rem;
+  height: 2.15rem;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--line-strong);
   color: var(--text);
-  font-size: 1.15rem;
+  font-size: 0.9rem;
 }
 
 .chromeIconButton:hover {
@@ -400,7 +474,7 @@ select:focus {
 
 .secondaryButton,
 .primaryButton {
-  padding: 0.78rem 0.98rem;
+  padding: 0.62rem 0.82rem;
   border-radius: var(--radius-md);
   font-weight: 580;
 }
@@ -432,7 +506,7 @@ select:focus {
 
 .repoTabs {
   flex: 1;
-  gap: 0.55rem;
+  gap: 0.28rem;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
@@ -444,21 +518,22 @@ select:focus {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   flex: 0 0 auto;
-  min-width: 11.75rem;
-  max-width: min(18rem, 34vw);
-  padding: 0.18rem 0.22rem 0.18rem 0.34rem;
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--panel-border);
+  min-width: 9.25rem;
+  max-width: min(14.5rem, 28vw);
+  padding: 0.08rem 0.18rem 0.08rem 0.22rem;
+  border-radius: 10px;
+  background: transparent;
+  border: 1px solid transparent;
 }
 
 .repoTabButton {
   display: flex;
   align-items: center;
   min-width: 0;
-  padding: 0.46rem 0.32rem 0.46rem 0.18rem;
+  padding: 0.28rem 0.24rem 0.28rem 0.12rem;
   background: transparent;
   color: var(--text);
+  font-size: 0.78rem;
 }
 
 .repoTabButton span,
@@ -474,9 +549,10 @@ select:focus {
 
 .repoTabClose {
   border-radius: var(--radius-sm);
-  padding: 0.42rem 0.56rem;
+  padding: 0.24rem 0.4rem;
   background: transparent;
   color: var(--muted);
+  font-size: 0.78rem;
 }
 
 .repoTab.isActive {
@@ -486,13 +562,13 @@ select:focus {
 
 .repoNewTab {
   flex: 0 0 auto;
-  min-width: 2.7rem;
-  height: 2.7rem;
-  border-radius: var(--radius-md);
+  min-width: 2rem;
+  height: 2rem;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px dashed var(--line-strong);
   color: var(--muted);
-  font-size: 1.15rem;
+  font-size: 0.95rem;
 }
 
 .repoNewTab.isActive {
@@ -502,14 +578,20 @@ select:focus {
 }
 
 .commandBar {
-  min-height: 4.6rem;
+  min-height: 3.7rem;
   flex-wrap: nowrap;
   justify-content: flex-start;
+  gap: 0.7rem;
+  padding-top: 0.18rem;
+  padding-bottom: 0.18rem;
 }
 
 .repoRail {
   min-width: 0;
   flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   padding: 0;
   border: 0;
   box-shadow: none;
@@ -530,6 +612,105 @@ select:focus {
   background: rgba(101, 244, 173, 0.22);
 }
 
+.repoTabMenu {
+  position: relative;
+  z-index: 34;
+}
+
+.repoTabMenu[open] {
+  z-index: 44;
+}
+
+.repoTabMenuTrigger {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 10px;
+  list-style: none;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+
+.repoTabMenuTrigger::-webkit-details-marker {
+  display: none;
+}
+
+.repoTabMenuCard {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  width: min(22rem, calc(100vw - 1rem));
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem;
+  border-radius: 14px;
+  background: rgba(16, 20, 19, 0.98);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--shadow);
+}
+
+.repoTabMenuSearch {
+  width: 100%;
+  min-width: 0;
+}
+
+.repoTabMenuList {
+  display: grid;
+  gap: 0.35rem;
+  max-height: min(18rem, 48vh);
+  overflow: auto;
+}
+
+.repoTabMenuItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.16rem;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.repoTabMenuItem.isActive {
+  border-color: rgba(101, 244, 173, 0.22);
+  background: rgba(101, 244, 173, 0.08);
+}
+
+.repoTabMenuItemButton,
+.repoTabMenuItemClose {
+  background: transparent;
+  color: var(--text);
+}
+
+.repoTabMenuItemButton {
+  min-width: 0;
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+}
+
+.repoTabMenuItemLabel {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.repoTabMenuItemClose {
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.repoTabMenuEmpty {
+  padding: 0.7rem 0.4rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .commandContext,
 .commandTools {
   min-width: 0;
@@ -543,7 +724,10 @@ select:focus {
 .commandActions {
   flex: 0 0 auto;
   margin-left: auto;
-  padding: 0 0.9rem;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0 0.2rem;
   border-left: 1px solid var(--panel-border);
   border-right: 1px solid var(--panel-border);
 }
@@ -553,9 +737,9 @@ select:focus {
   align-items: center;
   gap: 0.75rem;
   min-width: 14rem;
-  padding: 0.62rem 0.78rem;
-  border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.02);
+  padding: 0.42rem 0.62rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.018);
   border: 1px solid var(--panel-border);
 }
 
@@ -568,8 +752,8 @@ select:focus {
 }
 
 .contextIcon {
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 1.7rem;
+  height: 1.7rem;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.04);
 }
@@ -590,6 +774,16 @@ select:focus {
 .contextText {
   display: grid;
   min-width: 0;
+  gap: 0.06rem;
+}
+
+.contextText span {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+}
+
+.contextText strong {
+  font-size: 0.96rem;
 }
 
 .contextText strong,
@@ -602,37 +796,49 @@ select:focus {
 .commandActionButton {
   display: grid;
   justify-items: center;
-  gap: 0.38rem;
-  min-width: 4.5rem;
-  padding: 0.5rem 0.65rem;
-  border-radius: var(--radius-md);
+  align-content: center;
+  gap: 0.15rem;
+  min-width: 3.85rem;
+  min-height: 3rem;
+  padding: 0.28rem 0.55rem 0.36rem;
+  border-radius: 0;
   background: transparent;
   color: var(--text);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.commandActionButton:last-child {
+  border-right: 0;
 }
 
 .commandActionIcon {
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.04);
+  order: 2;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0;
+  background: transparent;
 }
 
 .commandActionButton:hover .commandActionIcon,
 .commandActionButton:focus-visible .commandActionIcon,
 .contextPill:hover .contextIcon {
   color: var(--accent);
-  background: var(--accent-soft);
+  background: transparent;
 }
 
 .commandActionLabel {
-  font-size: 0.76rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  order: 1;
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
 }
 
 .commandTools {
   flex: 0 1 auto;
-  gap: 0.85rem;
+  gap: 0.55rem;
 }
 
 .branchMenu,
@@ -710,12 +916,12 @@ select:focus {
 .commandSearch {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.55rem 0.7rem;
-  border-radius: var(--radius-lg);
+  gap: 0.5rem;
+  padding: 0.4rem 0.56rem;
+  border-radius: 12px;
   border: 1px solid var(--panel-border);
   background: rgba(255, 255, 255, 0.02);
-  min-width: 15rem;
+  min-width: 13rem;
 }
 
 .branchMenuItem {
@@ -1163,6 +1369,71 @@ select:focus {
   gap: 0.85rem;
 }
 
+.rightPane .panelSection {
+  gap: 0.65rem;
+  padding: 0.78rem 0.82rem;
+  border-radius: 14px;
+}
+
+.rightPane .sectionTitle {
+  font-size: 0.72rem;
+}
+
+.rightPane .panelHeader h2 {
+  font-size: 1rem;
+}
+
+.workingTreePanel {
+  gap: 0.62rem;
+}
+
+.workingTreeHeader {
+  align-items: flex-start;
+}
+
+.workingTreeHeaderMeta {
+  display: grid;
+  gap: 0.28rem;
+}
+
+.workingTreeHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.workingTreeViewToggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.workingTreeViewToggle button {
+  padding: 0.3rem 0.62rem;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.7rem;
+}
+
+.workingTreeViewToggle button.isActive {
+  color: var(--text);
+  background: rgba(91, 121, 255, 0.18);
+}
+
+.workingTreeExpandToggle {
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.72rem;
+  text-align: left;
+}
+
 .sectionTitle {
   font-size: 0.82rem;
   text-transform: uppercase;
@@ -1173,7 +1444,7 @@ select:focus {
 .branchList,
 .changeList {
   display: grid;
-  gap: 0.55rem;
+  gap: 0.35rem;
   overflow: auto;
 }
 
@@ -1182,6 +1453,11 @@ select:focus {
   display: flex;
   gap: 0.65rem;
   flex-wrap: wrap;
+}
+
+.mergeConflictPanel {
+  border-color: rgba(255, 143, 143, 0.18);
+  background: linear-gradient(180deg, rgba(93, 31, 44, 0.22), rgba(11, 15, 14, 0.84));
 }
 
 .conflictHint span {
@@ -1200,10 +1476,10 @@ select:focus {
   justify-content: space-between;
   gap: 0.7rem;
   border-radius: var(--radius-md);
-  padding: 0.72rem 0.8rem;
+  padding: 0.52rem 0.62rem;
   color: var(--text);
   content-visibility: auto;
-  contain-intrinsic-size: 68px;
+  contain-intrinsic-size: 54px;
 }
 
 .branchRow {
@@ -1223,13 +1499,55 @@ select:focus {
   gap: 0.16rem;
 }
 
+.changePath {
+  display: block;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 0.63rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.changeStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.08rem 0.38rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+
+.changeStatusBadge.isAdded {
+  color: var(--accent);
+  border-color: rgba(101, 244, 173, 0.2);
+}
+
+.changeStatusBadge.isDeleted {
+  color: var(--danger);
+  border-color: rgba(255, 143, 143, 0.2);
+}
+
+.changeStatusBadge.isRenamed {
+  color: #ffd166;
+  border-color: rgba(255, 209, 102, 0.2);
+}
+
+.changeStatusBadge.isModified {
+  color: #9fd6ff;
+  border-color: rgba(159, 214, 255, 0.16);
+}
+
 .changeRow strong {
-  font-size: 0.83rem;
+  font-size: 0.76rem;
   font-weight: 600;
 }
 
 .changeRow span {
-  font-size: 0.72rem;
+  font-size: 0.66rem;
+  line-height: 1.25;
 }
 
 .branchBadge {
@@ -1254,6 +1572,66 @@ select:focus {
   align-items: flex-start;
 }
 
+.workingTreeTree {
+  display: grid;
+  gap: 0.14rem;
+}
+
+.workingTreeTreeRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 1.85rem;
+  border-radius: 8px;
+  padding-top: 0.1rem;
+  padding-bottom: 0.1rem;
+}
+
+.workingTreeTreeRow:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.workingTreeTreeToggle,
+.workingTreeTreeSpacer {
+  width: 1rem;
+  height: 1rem;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: transparent;
+}
+
+.workingTreeTreeName {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.76rem;
+}
+
+.workingTreeTreeName.isLeaf {
+  color: var(--text);
+}
+
+.workingTreeTreeStatus {
+  color: var(--muted);
+  font-size: 0.64rem;
+  white-space: nowrap;
+}
+
+.workingTreeInlineAction {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.workingTreeTreeRow:hover .workingTreeInlineAction,
+.workingTreeTreeRow:focus-within .workingTreeInlineAction {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .centerPane {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
@@ -1274,8 +1652,8 @@ select:focus {
 }
 
 .sidebarActionButton {
-  padding: 0.5rem 0.72rem;
-  font-size: 0.78rem;
+  padding: 0.36rem 0.58rem;
+  font-size: 0.7rem;
 }
 
 .headerTools input {
@@ -1285,10 +1663,10 @@ select:focus {
 .historyTableHeader,
 .historyRow {
   display: grid;
-  grid-template-columns: 9.5rem minmax(0, 1fr) 14rem 7rem;
-  gap: 1rem;
+  grid-template-columns: 8rem minmax(0, 1fr) 13rem 6.5rem;
+  gap: 0.75rem;
   align-items: center;
-  padding: 0.86rem 1rem;
+  padding: 0.62rem 0.8rem;
   border-radius: var(--radius-md);
 }
 
@@ -1301,22 +1679,22 @@ select:focus {
 
 .historyTable {
   display: grid;
-  gap: 0.45rem;
+  gap: 0.25rem;
   overflow: auto;
   min-height: 0;
 }
 
 .graphLane {
   position: relative;
-  height: 3.6rem;
-  min-width: 9rem;
+  height: 2.7rem;
+  min-width: 7.4rem;
   overflow: hidden;
 }
 
 .graphToken {
   position: absolute;
   top: 0;
-  width: 16px;
+  width: 14px;
   height: 100%;
 }
 
@@ -1327,7 +1705,7 @@ select:focus {
 }
 
 .graphLine--vertical {
-  left: 7px;
+  left: 6px;
   top: -0.1rem;
   bottom: -0.1rem;
   width: 2px;
@@ -1338,17 +1716,17 @@ select:focus {
 }
 
 .graphLine--horizontal {
-  top: 29px;
+  top: 21px;
   left: -1px;
-  width: 18px;
+  width: 16px;
   height: 2px;
 }
 
 .graphLine--slash,
 .graphLine--backslash {
-  top: 29px;
+  top: 21px;
   left: -2px;
-  width: 18px;
+  width: 16px;
   height: 2px;
   transform-origin: center;
 }
@@ -1362,8 +1740,8 @@ select:focus {
 }
 
 .graphLine--dot {
-  left: 6px;
-  top: 28px;
+  left: 5px;
+  top: 20px;
   width: 4px;
   height: 4px;
 }
@@ -1371,11 +1749,11 @@ select:focus {
 .graphNodeButton {
   position: absolute;
   left: -1px;
-  top: 1rem;
+  top: 0.6rem;
   display: grid;
   place-items: center;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   padding: 0;
   border-radius: 999px;
   background: transparent;
@@ -1383,8 +1761,8 @@ select:focus {
 
 .graphNodeCore {
   display: block;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
 }
 
@@ -1397,20 +1775,21 @@ select:focus {
 .historyCommitMain {
   min-width: 0;
   display: grid;
-  gap: 0.35rem;
+  gap: 0.22rem;
 }
 
 .historyCommit strong {
   display: flex;
   align-items: center;
-  gap: 0.62rem;
+  gap: 0.5rem;
   min-width: 0;
+  font-size: 0.82rem;
 }
 
 .historyHash {
   color: var(--accent);
   font-family: "Space Mono", monospace;
-  font-size: 0.86rem;
+  font-size: 0.75rem;
   flex: 0 0 auto;
 }
 
@@ -1425,11 +1804,11 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
-  min-height: 1.48rem;
-  padding: 0.18rem 0.55rem;
+  min-height: 1.2rem;
+  padding: 0.1rem 0.42rem;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   line-height: 1;
   color: var(--muted);
   background: rgba(255, 255, 255, 0.035);
@@ -1463,19 +1842,19 @@ select:focus {
 .historyAuthor {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
+  gap: 0.55rem;
   min-width: 0;
 }
 
 .historyAvatar {
-  width: 2rem;
-  height: 2rem;
+  width: 1.65rem;
+  height: 1.65rem;
   border-radius: 999px;
   display: grid;
   place-items: center;
   flex: 0 0 auto;
   color: #f5fff8;
-  font-size: 0.72rem;
+  font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
@@ -1495,13 +1874,13 @@ select:focus {
 }
 
 .historyAuthorText span {
-  font-size: 0.78rem;
+  font-size: 0.68rem;
 }
 
 .historyDate {
   color: var(--muted);
   font-family: "Space Mono", monospace;
-  font-size: 0.82rem;
+  font-size: 0.72rem;
 }
 
 .commitButton {
@@ -1541,7 +1920,7 @@ select:focus {
   overflow: auto;
   display: grid;
   align-content: start;
-  gap: 1rem;
+  gap: 0.7rem;
   padding-right: 0.1rem;
 }
 
@@ -1559,9 +1938,9 @@ select:focus {
   position: fixed;
   z-index: 80;
   display: grid;
-  min-width: 14rem;
-  padding: 0.45rem;
-  border-radius: var(--radius-xl);
+  min-width: 17rem;
+  padding: 0.38rem;
+  border-radius: 14px;
   background: rgba(14, 18, 17, 0.98);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
@@ -1571,11 +1950,12 @@ select:focus {
 
 .commitContextMenuItem {
   width: 100%;
-  padding: 0.72rem 0.78rem;
-  border-radius: var(--radius-md);
+  padding: 0.56rem 0.68rem;
+  border-radius: 10px;
   color: var(--text);
   background: transparent;
   text-align: left;
+  font-size: 0.82rem;
 }
 
 .commitContextMenuItem:hover:not(:disabled) {
@@ -1589,8 +1969,12 @@ select:focus {
 
 .commitContextMenuDivider {
   height: 1px;
-  margin: 0.35rem 0;
+  margin: 0.22rem 0;
   background: rgba(255, 255, 255, 0.08);
+}
+
+.workingTreeContextMenu {
+  min-width: 12.5rem;
 }
 
 .commitInspector {

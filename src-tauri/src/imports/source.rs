@@ -1,4 +1,4 @@
-use crate::model::GitHost;
+use crate::models::GitHost;
 use anyhow::Result;
 use serde::Serialize;
 use std::path::Path;

@@ -1,4 +1,7 @@
+import { useRef } from "react";
 import type { GitHost, Profile } from "../../types";
+import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
+import { ProfileAvatar } from "../shared/ProfileAvatar";
 
 const hostLabels: Record<GitHost, string> = {
   GitHub: "GitHub",
@@ -22,37 +25,64 @@ export function ProfileMenu({
   onCreateProfile,
   onManageProfiles,
 }: ProfileMenuProps) {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  useDismissibleDetails(detailsRef);
+
+  function closeMenu() {
+    if (detailsRef.current) {
+      detailsRef.current.open = false;
+    }
+  }
+
   return (
-    <details className="profileMenu">
+    <details ref={detailsRef} className="profileMenu">
       <summary className="profileMenuTrigger">
-        <span className="profileMenuAvatar">
-          {activeProfile?.name.trim().charAt(0).toUpperCase() || "P"}
-        </span>
+        <ProfileAvatar profile={activeProfile} className="profileMenuAvatar" />
         <span className="profileMenuLabel">{activeProfile?.name ?? "Profiles"}</span>
         <span className="profileMenuChevron">▾</span>
       </summary>
 
       <div className="profileMenuCard">
+        {activeProfile ? (
+          <div className="profileMenuSection">
+            <span className="profileMenuSectionLabel">Current profile</span>
+            <div className="profileMenuCurrent">
+              <ProfileAvatar profile={activeProfile} className="profileMenuCurrentAvatar" />
+              <div className="profileMenuCurrentMeta">
+                <strong>{activeProfile.name}</strong>
+                <span>
+                  {hostLabels[activeProfile.host]}
+                  {activeProfile.host_domain ? ` · ${activeProfile.host_domain}` : ""}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <div className="profileMenuSection">
-          <span className="profileMenuSectionLabel">Current profile</span>
-          <select
-            className="profileMenuSelect"
-            value={activeProfile?.id ?? ""}
-            onChange={(event) => {
-              if (!event.target.value) {
-                return;
-              }
-              onSelectProfile(event.target.value);
-            }}
-            disabled={profiles.length === 0}
-          >
-            {profiles.length === 0 ? <option value="">No profiles</option> : null}
+          <span className="profileMenuSectionLabel">Profiles</span>
+          <div className="profileMenuOptions">
             {profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name} · {hostLabels[profile.host]}
-              </option>
+              <button
+                key={profile.id}
+                className={`profileMenuOption ${profile.id === activeProfile?.id ? "isActive" : ""}`}
+                type="button"
+                onClick={() => {
+                  onSelectProfile(profile.id);
+                  closeMenu();
+                }}
+              >
+                <ProfileAvatar profile={profile} className="profileMenuOptionAvatar" />
+                <div className="profileMenuOptionMeta">
+                  <strong>{profile.name}</strong>
+                  <span>
+                    {hostLabels[profile.host]}
+                    {profile.host_domain ? ` · ${profile.host_domain}` : ""}
+                  </span>
+                </div>
+              </button>
             ))}
-          </select>
+          </div>
         </div>
 
         {activeProfile ? (
@@ -64,10 +94,24 @@ export function ProfileMenu({
         ) : null}
 
         <div className="profileMenuActions">
-          <button className="profileMenuAction" type="button" onClick={onManageProfiles}>
+          <button
+            className="profileMenuAction"
+            type="button"
+            onClick={() => {
+              onManageProfiles();
+              closeMenu();
+            }}
+          >
             Manage Profiles
           </button>
-          <button className="profileMenuAction" type="button" onClick={onCreateProfile}>
+          <button
+            className="profileMenuAction"
+            type="button"
+            onClick={() => {
+              onCreateProfile();
+              closeMenu();
+            }}
+          >
             New Profile
           </button>
         </div>

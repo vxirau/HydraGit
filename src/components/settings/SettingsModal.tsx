@@ -52,6 +52,7 @@ interface SettingsModalProps {
 
 const emptyProfileDraft: ProfileInput = {
   name: "",
+  profile_avatar_path: "",
   host: "GitHub",
   host_domain: "",
   author_name: "",
@@ -130,6 +131,7 @@ export function SettingsModal({
 
     setProfileDraft({
       name: selectedProfile.name,
+      profile_avatar_path: selectedProfile.profile_avatar_path,
       host: selectedProfile.host,
       host_domain: selectedProfile.host_domain,
       author_name: selectedProfile.author_name,

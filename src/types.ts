@@ -34,6 +34,7 @@ export interface RepoTab {
 export interface Profile {
   id: string;
   name: string;
+  profile_avatar_path: string;
   host: GitHost;
   host_domain: string;
   author_name: string;
@@ -203,6 +204,7 @@ export interface RepoSnapshot {
 
 export interface ProfileInput {
   name: string;
+  profile_avatar_path: string;
   host: GitHost;
   host_domain: string;
   author_name: string;

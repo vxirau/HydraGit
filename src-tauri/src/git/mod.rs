@@ -1,0 +1,131 @@
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy)]
+pub struct SnapshotOptions {
+    pub commit_limit: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GitIdentity {
+    pub author_name: String,
+    pub author_email: String,
+    pub ssh_command: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ConflictSide {
+    Ours,
+    Theirs,
+}
+
+// Snapshot and history types
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RepoSnapshot {
+    pub head_branch: String,
+    pub upstream: Option<String>,
+    pub ahead: usize,
+    pub behind: usize,
+    pub branches: Vec<BranchInfo>,
+    pub history: Vec<HistoryEntry>,
+    pub staged: Vec<FileChange>,
+    pub unstaged: Vec<FileChange>,
+    pub conflicted: Vec<FileChange>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BranchInfo {
+    pub name: String,
+    pub upstream: Option<String>,
+    pub head: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryEntry {
+    pub graph: String,
+    pub hash: String,
+    pub author: String,
+    pub author_email: String,
+    pub date: String,
+    pub subject: String,
+    pub decorations: String,
+    pub refs: Vec<HistoryRef>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryRefKind {
+    Head,
+    LocalBranch,
+    RemoteBranch,
+    Tag,
+    Other,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryRef {
+    pub name: String,
+    pub kind: HistoryRefKind,
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FileChange {
+    pub path: String,
+    pub status: String,
+}
+
+// Commit details types
+#[derive(Debug, Clone, Serialize)]
+pub struct CommitDetails {
+    pub hash: String,
+    pub short_hash: String,
+    pub subject: String,
+    pub body: String,
+    pub author: String,
+    pub author_email: String,
+    pub date: String,
+    pub parents: Vec<String>,
+    pub refs: Vec<HistoryRef>,
+    pub files: Vec<CommitFileChange>,
+    pub changed_files: usize,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CommitFileChange {
+    pub path: String,
+    pub status: String,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
+// Conflict resolution types
+#[derive(Debug, Clone, Serialize)]
+pub struct ConflictFile {
+    pub path: String,
+    pub chunks: Vec<ConflictChunk>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConflictChunk {
+    Context {
+        text: String,
+        start_line: usize,
+    },
+    Conflict {
+        start_line: usize,
+        ours: String,
+        theirs: String,
+        base: Option<String>,
+        result: String,
+    },
+}
+
+// Re-export submodules
+pub mod branching;
+pub mod commit;
+pub mod history;
+pub mod staging;
+pub mod utils;

@@ -1,6 +1,6 @@
-use crate::git;
-use crate::import_source::{ImportData, ImportProfile, ImportSource};
-use crate::model::GitHost;
+use crate::git::utils::validate_repo;
+use crate::imports::source::{ImportData, ImportProfile, ImportSource};
+use crate::models::GitHost;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -127,7 +127,7 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
                     continue;
                 }
 
-                if git::validate_repo(&normalized).is_ok() {
+                if validate_repo(&normalized).is_ok() {
                     if recent_seen.insert(normalized.clone()) {
                         recent_repos.push(normalized.clone());
                     }
@@ -170,7 +170,7 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
     // Add standalone repos from repoMapping that aren't in any workspace
     for repo_path in standalone_repos {
         if recent_seen.insert(repo_path.clone()) {
-            if git::validate_repo(&repo_path).is_ok() {
+            if validate_repo(&repo_path).is_ok() {
                 recent_repos.push(repo_path);
             } else {
                 skipped_paths.push(repo_path);
@@ -259,7 +259,7 @@ fn infer_git_config_value(repo_paths: &[String], key: &str) -> String {
     let mut counts: HashMap<String, usize> = HashMap::new();
 
     for repo_path in repo_paths {
-        let Ok(Some(value)) = git::read_repo_config_value(repo_path, key) else {
+        let Ok(Some(value)) = crate::git::utils::read_repo_config_value(repo_path, key) else {
             continue;
         };
         let trimmed = value.trim();

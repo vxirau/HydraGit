@@ -1,4 +1,4 @@
-use crate::model::{AppPreferences, PersistedState, UpdatePreferencesInput};
+use crate::models::{AppPreferences, PersistedState, UpdatePreferencesInput};
 use crate::state::AppState;
 use anyhow::Result;
 use tauri::State;

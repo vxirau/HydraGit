@@ -51,10 +51,7 @@ export function SshSettingsSection({
         <div>
           <div className="sectionTitle">Transport</div>
           <h3>SSH</h3>
-          <p>
-            Configure the active profile’s SSH behavior. HydraGit stores managed SSH material in its
-            own app directory and does not write to the system `~/.ssh` folder.
-          </p>
+          <p>HydraGit stores managed SSH material in its own app directory.</p>
         </div>
       </div>
 
@@ -68,15 +65,12 @@ export function SshSettingsSection({
           <>
             <div className="newTabInfoCard settingsProfileCard">
               <h3>{profile.name}</h3>
-              <p>{hostLabels[profile.host]}</p>
+              <div className="sectionTitle">{hostLabels[profile.host]}</div>
               <div className="settingsToggleList">
                 <label className="settingsToggleRow">
                   <div>
                     <strong>Use local SSH agent</strong>
-                    <span>
-                      Allow HydraGit to use the current SSH agent, while still ignoring your global
-                      SSH config and using HydraGit-owned host key storage.
-                    </span>
+                    <span>Use the current SSH agent.</span>
                   </div>
                   <input
                     type="checkbox"
@@ -93,7 +87,7 @@ export function SshSettingsSection({
                 <label className="settingsToggleRow">
                   <div>
                     <strong>Use Git credential manager</strong>
-                    <span>Persist this preference for future HTTPS and integration flows.</span>
+                    <span>Persist this preference for HTTPS flows.</span>
                   </div>
                   <input
                     type="checkbox"
@@ -151,11 +145,6 @@ export function SshSettingsSection({
             <div className="newTabInfoCard settingsSshCommandCard">
               <div className="sectionTitle">Effective SSH Command</div>
               <code>{effectiveCommand}</code>
-              <p>
-                When you save this section, HydraGit copies selected keys into its own managed SSH
-                directory and runs Git with an isolated SSH command. Manual `ssh_command` overrides
-                still act as an explicit advanced escape hatch.
-              </p>
             </div>
           </>
         )}

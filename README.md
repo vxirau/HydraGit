@@ -1,81 +1,110 @@
-# HydraGit
+<div align="center">
+  <img src="docs/logo.png" alt="HydraGit" width="120">
+  <h1>HydraGit</h1>
+  <p>
+    <strong>A native macOS Git client with a modern UI and powerful merge-conflict resolution</strong>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/Tauri-2.0-24C8D8?logo=tauri&style=flat-square" alt="Tauri">
+    <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&style=flat-square" alt="React">
+    <img src="https://img.shields.io/badge/Rust-1.85+-000000?logo=rust&style=flat-square" alt="Rust">
+    <img src="https://img.shields.io/badge/License-Proprietary-red?style=flat-square" alt="License">
+  </p>
+</div>
 
-HydraGit is a native macOS Git client with a Rust backend and a Tauri desktop shell, aimed at a GitKraken-class workflow with a more modern UI and a stronger merge-conflict experience.
+---
 
-- multiple repository tabs
-- profile-scoped tab sets
-- profile-specific Git identity and SSH overrides
-- visual commit history and branch navigation
-- stage, unstage, commit, fetch, push, clone, and checkout flows inside the app
+HydraGit is built for developers who want a **GitKraken-class workflow** with a cleaner, more modern interface and a stronger focus on merge conflict resolution. It combines the reliability of native Git with a polished desktop experience.
 
-The current app is built with:
+## ✨ Features
 
-- `Tauri` for the native desktop container
-- `React` + `Vite` for the UI layer
-- Rust commands in `src-tauri` for Git operations and persistence
-- the local `git` executable for repository actions so existing SSH agents, credential helpers, and provider auth continue to work
+- **Multiple repository tabs** – Work across projects without context switching
+- **Profile-scoped sessions** – Isolate Git identity, SSH keys, and tabs per profile
+- **Visual commit history** – Git graph-style lane column for intuitive branch navigation
+- **Smart conflict resolution** – IntelliJ-style three-pane merge resolver for complex conflicts
+- **Native performance** – Rust-powered backend with zero overhead
 
-## Run
+## 🚀 Quick Start
 
 ```bash
+# Run the development server
 ./scripts/dev.sh
-```
 
-or:
-
-```bash
+# Or use npm
 npm run desktop:dev
 ```
 
-## Current Functionality
+## 🛠️ Tech Stack
 
-- Create multiple Git profiles such as GitHub, GitLab, self-hosted GitLab, or generic Git.
-- Persist a separate tab session for each profile.
-- Open existing repositories into profile-specific tabs.
-- Clone repositories directly into the active profile.
-- Visualize commit history with a Git graph-style lane column.
-- Inspect local branches and switch branches from the left panel.
-- Create a new branch from the active repository toolbar.
-- Inspect staged and unstaged file lists.
-- Stage one file, unstage one file, or stage everything.
-- Commit staged changes with summary and description.
-- Fetch and push using the active profile's identity and SSH override.
-- List all conflicted files before opening a merge tool.
-- Resolve a conflicted file directly by accepting the current branch or incoming branch.
-- Open an IntelliJ-style three-column merge resolver for manual conflict resolution.
+| Layer | Technology |
+|-------|------------|
+| Desktop shell | [Tauri](https://tauri.app) v2 |
+| UI framework | [React](https://react.dev) 19 + [Vite](https://vitejs.dev) |
+| Backend | Rust 1.85+ |
+| Git operations | Local `git` executable (preserves your SSH agents & credentials) |
+| State persistence | Native Rust with JSON storage |
 
-## Architecture
+## 📦 Current Capabilities
 
-- `src/App.tsx`: app shell and state orchestration.
-- `src/components/`: modular UI for conflict management and merge resolution.
-- `src-tauri/src/lib.rs`: Tauri command layer and persisted application state.
-- `src-tauri/src/git.rs`: Git command execution, status/history parsing, and merge-conflict helpers.
-- `src-tauri/src/model.rs`: persisted profiles and repository tab state.
+### Repository Management
+- Create and switch between multiple Git profiles (GitHub, GitLab, self-hosted, generic)
+- Persist separate tab sessions per profile
+- Open, clone, and initialize repositories directly in-app
 
-## Product Direction
+### Git Operations
+- Visual commit graph with branch lanes
+- Stage, unstage, and commit with message descriptions
+- Fetch and push with profile-specific SSH overrides
+- Create and switch branches from the left panel
 
-The product scope is based on the key interaction surfaces documented by GitKraken's own UI overview and cheat sheet:
+### Conflict Resolution
+- List all conflicted files before opening a merge tool
+- Quick-resolve conflicts (accept ours/theirs)
+- Full three-column merge resolver for manual resolution
 
-- repository tabs and open/clone/init flow
-- profile/account management
-- left panel repo and branch navigation
-- commit graph and commit message focus
-- commit panel with stage/unstage workflow
-- toolbar-first fetch, push, branch, and related Git actions
+## 🏗️ Architecture
 
-Reference sources:
+```
+src/
+├── App.tsx              # App shell and state orchestration
+└── components/          # Modular UI components
 
+src-tauri/
+├── src/
+│   ├── lib.rs           # Tauri command layer & persistence
+│   ├── git.rs           # Git execution & parsing
+│   └── model.rs         # Profiles & tab state models
+```
+
+## 🎯 Product Direction
+
+HydraGit's design is informed by GitKraken's interaction patterns:
+
+- Repository tabs with open/clone/init flows
+- Profile-centric account management
+- Left-panel navigation for repos and branches
+- Commit graph with message focus
+- Toolbar-first Git actions (fetch, push, branch)
+
+**References:**
 - [GitKraken Git GUI cheat sheet](https://www.gitkraken.com/wp-content/uploads/2021/05/gitkraken-git-gui-cheat-sheet-v4.pdf)
-- [Why choose the GitKraken Git GUI](https://www.gitkraken.com/wp-content/uploads/2021/06/why-gitkraken.pdf)
+- [Why choose GitKraken](https://www.gitkraken.com/wp-content/uploads/2021/06/why-gitkraken.pdf)
 
-## Important Gaps
+## ⚠️ Known Gaps
 
-This is a working foundation, not full GitKraken parity. The main missing areas are:
+This is a working foundation. Notable areas for future development:
 
-- side-by-side diffs and hunk-level staging
-- diff view, hunk staging, and richer file history/blame tooling
-- merge, rebase, squash, and cherry-pick workflows beyond direct conflict handling
-- remote branch checkout and branch management beyond local branch creation
-- pull requests, issues, CI visibility, and provider APIs
-- drag-and-drop graph interactions, stash UI, submodules, and Git LFS controls
-- native macOS packaging, code signing, and hardened runtime distribution work
+- Side-by-side diffs and hunk-level staging
+- File history, blame, and diff views
+- Merge, rebase, squash, and cherry-pick workflows
+- Remote branch management
+- Pull requests, issues, and CI integrations
+- Drag-and-drop graph interactions
+- Stash UI, submodules, and Git LFS
+- Native macOS packaging & code signing
+
+---
+
+<div align="center">
+  <sub>Built with ❤️ by Victor Xirau Guardans · © 2025 Project K</sub>
+</div>

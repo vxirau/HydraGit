@@ -13,9 +13,13 @@ export function ConflictPanel({
   onResolveSide,
   onMerge,
 }: ConflictPanelProps) {
+  if (conflicted.length === 0) {
+    return null;
+  }
+
   return (
-    <div className="panelSection">
-      <div className="sectionTitle">Conflicts</div>
+    <div className="panelSection mergeConflictPanel">
+      <div className="sectionTitle">Merge Conflicts</div>
       <div className="conflictHint">
         <span>Current branch = ours</span>
         <span>Incoming branch = theirs</span>
@@ -24,7 +28,8 @@ export function ConflictPanel({
         {conflicted.map((change) => (
           <div key={`conflict-${change.path}`} className="changeRow isConflict isConflictRow">
             <div>
-              <strong>{change.path}</strong>
+              <strong title={change.path}>{basename(change.path)}</strong>
+              <span className="changePath">{change.path}</span>
               <span>{change.status}</span>
             </div>
             <div className="conflictActions">
@@ -46,8 +51,12 @@ export function ConflictPanel({
             </div>
           </div>
         ))}
-        {conflicted.length === 0 ? <div className="emptyList">No conflicted files</div> : null}
       </div>
     </div>
   );
+}
+
+function basename(path: string) {
+  const parts = path.split("/");
+  return parts[parts.length - 1] || path;
 }

@@ -1,6 +1,6 @@
-use crate::git;
-use crate::import_source::{ImportData, ImportProfile, ImportSource};
-use crate::model::GitHost;
+use crate::git::utils::validate_repo;
+use crate::imports::source::{ImportData, ImportProfile, ImportSource};
+use crate::models::GitHost;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -84,7 +84,7 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
         if normalized.is_empty() || !seen.insert(normalized.clone()) {
             continue;
         }
-        if git::validate_repo(&normalized).is_ok() {
+        if validate_repo(&normalized).is_ok() {
             repo_paths.push(normalized);
         } else {
             skipped_paths.push(normalized);
@@ -148,7 +148,7 @@ fn config_file_path(home_dir: &Path) -> std::path::PathBuf {
 fn infer_host_from_repos(repo_paths: &[String]) -> (GitHost, String) {
     let mut counts: HashMap<(GitHost, String), usize> = HashMap::new();
     for path in repo_paths {
-        if let Ok(Some(url)) = git::read_repo_config_value(path, "remote.origin.url") {
+        if let Ok(Some(url)) = crate::git::utils::read_repo_config_value(path, "remote.origin.url") {
             let (host, domain) = parse_remote_url_host(&url);
             *counts.entry((host, domain)).or_insert(0) += 1;
         }
@@ -174,7 +174,7 @@ fn parse_remote_url_host(url: &str) -> (GitHost, String) {
 fn infer_git_config_value(repo_paths: &[String], key: &str) -> String {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for repo_path in repo_paths {
-        let Ok(Some(value)) = git::read_repo_config_value(repo_path, key) else {
+        let Ok(Some(value)) = crate::git::utils::read_repo_config_value(repo_path, key) else {
             continue;
         };
         let trimmed = value.trim();

@@ -22,42 +22,36 @@ export function SettingsSidebarNav({
       <div>
         <div className="sectionTitle">Settings</div>
         <h2>Preferences</h2>
-        <p>Configure HydraGit defaults, inspect the current identity, and manage client imports.</p>
       </div>
 
       <NavButton
         active={activeSection === "general"}
         icon={<GeneralSettingsIcon />}
         title="General"
-        description="Desktop behavior and Git defaults"
         onClick={() => onSelectSection("general")}
       />
       <NavButton
         active={activeSection === "profiles"}
         icon={<ProfilesSettingsIcon />}
         title="Profiles"
-        description="Current identity and workspace context"
         onClick={() => onSelectSection("profiles")}
       />
       <NavButton
         active={activeSection === "ssh"}
         icon={<SshSettingsIcon />}
         title="SSH"
-        description="Keys, agent usage, and transport defaults"
         onClick={() => onSelectSection("ssh")}
       />
       <NavButton
         active={activeSection === "integrations"}
         icon={<IntegrationsSettingsIcon />}
         title="Integrations"
-        description="Provider accounts and hosted service connections"
         onClick={() => onSelectSection("integrations")}
       />
       <NavButton
         active={activeSection === "import"}
         icon={<ImportSettingsIcon />}
         title="Import"
-        description="Bring in workspaces from other clients"
         onClick={() => onSelectSection("import")}
       />
     </aside>
@@ -68,13 +62,11 @@ function NavButton({
   active,
   icon,
   title,
-  description,
   onClick,
 }: {
   active: boolean;
   icon: ReactNode;
   title: string;
-  description: string;
   onClick: () => void;
 }) {
   return (
@@ -87,7 +79,6 @@ function NavButton({
         {icon}
         <span>
           <strong>{title}</strong>
-          <span>{description}</span>
         </span>
       </span>
     </button>

@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { CommitInspector } from "./CommitInspector";
 import { ConflictPanel } from "./ConflictPanel";
+import { WorkingTreePanel, type WorkingTreeViewMode } from "./WorkingTreePanel";
 import type { CommitDetails, RepoSnapshot, RepoTab } from "../../types";
 
 interface ChangesSidebarProps {
@@ -41,6 +43,9 @@ export function ChangesSidebar({
   onStageFile,
   onUnstageFile,
 }: ChangesSidebarProps) {
+  const [viewMode, setViewMode] = useState<WorkingTreeViewMode>("tree");
+  const conflictCount = activeSnapshot?.conflicted.length ?? 0;
+
   return (
     <aside className="sidebar rightPane">
       <div className="panelHeader">
@@ -66,73 +71,35 @@ export function ChangesSidebar({
           />
         ) : (
           <>
-            <ConflictPanel
-              conflicted={activeSnapshot?.conflicted ?? []}
-              loadingConflictPath={loadingConflictPath}
-              onResolveSide={onResolveConflictSide}
-              onMerge={onOpenConflictResolver}
+            {conflictCount > 0 ? (
+              <ConflictPanel
+                conflicted={activeSnapshot?.conflicted ?? []}
+                loadingConflictPath={loadingConflictPath}
+                onResolveSide={onResolveConflictSide}
+                onMerge={onOpenConflictResolver}
+              />
+            ) : null}
+
+            <WorkingTreePanel
+              title="Unstaged Files"
+              files={activeSnapshot?.unstaged ?? []}
+              actionLabel="Stage"
+              emptyLabel="No unstaged changes"
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              onActionAll={onStageAll}
+              onActionFile={onStageFile}
             />
 
-            <div className="panelSection">
-              <div className="panelSectionHeader">
-                <div className="sectionTitle">
-                  Unstaged Files ({activeSnapshot?.unstaged.length ?? 0})
-                </div>
-                <button
-                  className="secondaryButton sidebarActionButton"
-                  onClick={onStageAll}
-                  disabled={(activeSnapshot?.unstaged.length ?? 0) === 0}
-                >
-                  Stage All
-                </button>
-              </div>
-              <div className="changeList">
-                {(activeSnapshot?.unstaged ?? []).map((change) => (
-                  <div key={`unstaged-${change.path}`} className="changeRow">
-                    <div className="changeMeta">
-                      <strong title={change.path}>{change.path}</strong>
-                      <span>{change.status}</span>
-                    </div>
-                    <button
-                      className="secondaryButton sidebarActionButton"
-                      onClick={() => onStageFile(change.path)}
-                    >
-                      Stage
-                    </button>
-                  </div>
-                ))}
-                {(activeSnapshot?.unstaged.length ?? 0) === 0 ? (
-                  <div className="emptyList">No unstaged changes</div>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="panelSection">
-              <div className="panelSectionHeader">
-                <div className="sectionTitle">
-                  Staged Files ({activeSnapshot?.staged.length ?? 0})
-                </div>
-              </div>
-              <div className="changeList">
-                {(activeSnapshot?.staged ?? []).map((change) => (
-                  <div key={`staged-${change.path}`} className="changeRow">
-                    <div className="changeMeta">
-                      <strong title={change.path}>{change.path}</strong>
-                      <span>{change.status}</span>
-                    </div>
-                    <button
-                      className="secondaryButton sidebarActionButton"
-                      onClick={() => onUnstageFile(change.path)}
-                    >
-                      Unstage
-                    </button>
-                  </div>
-                ))}
-                {(activeSnapshot?.staged.length ?? 0) === 0 ? (
-                  <div className="emptyList">No staged changes</div>
-                ) : null}
-              </div>
-            </div>
+            <WorkingTreePanel
+              title="Staged Files"
+              files={activeSnapshot?.staged ?? []}
+              actionLabel="Unstage"
+              emptyLabel="No staged changes"
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              onActionFile={onUnstageFile}
+            />
 
             <div className="panelSection">
               <div className="panelSectionHeader">

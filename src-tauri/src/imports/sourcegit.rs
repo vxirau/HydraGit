@@ -1,6 +1,6 @@
-use crate::git;
-use crate::import_source::{ImportData, ImportProfile, ImportSource};
-use crate::model::GitHost;
+use crate::git::utils::validate_repo;
+use crate::imports::source::{ImportData, ImportProfile, ImportSource};
+use crate::models::GitHost;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -106,7 +106,7 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
         if !seen.insert(path.clone()) {
             continue;
         }
-        if git::validate_repo(&path).is_ok() {
+        if validate_repo(&path).is_ok() {
             recent_repos.push(path.clone());
             let group_key = node
                 .parent_id
@@ -127,16 +127,17 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
                 .or(repo.path.as_deref())
                 .map(|p| normalize_path(p))
                 .unwrap_or_default();
-            if path.is_empty() || !seen.insert(path.clone()) {
+            let normalized = normalize_path(&path);
+            if normalized.is_empty() || !seen.insert(normalized.clone()) {
                 continue;
             }
-            if git::validate_repo(&path).is_ok() {
-                recent_repos.push(path.clone());
+            if validate_repo(&normalized).is_ok() {
+                recent_repos.push(normalized.clone());
                 let group_key = repo
                     .group_id
                     .clone()
                     .unwrap_or_else(|| "__ungrouped__".to_owned());
-                groups.entry(group_key).or_default().push(path);
+                groups.entry(group_key).or_default().push(normalized);
             } else {
                 skipped_paths.push(path);
             }
@@ -212,7 +213,7 @@ fn infer_host_from_repos(repo_paths: &[String]) -> (GitHost, String) {
     let mut counts: HashMap<(GitHost, String), usize> = HashMap::new();
 
     for path in repo_paths {
-        if let Ok(Some(url)) = git::read_repo_config_value(path, "remote.origin.url") {
+        if let Ok(Some(url)) = crate::git::utils::read_repo_config_value(path, "remote.origin.url") {
             let (host, domain) = parse_remote_url_host(&url);
             *counts.entry((host, domain)).or_insert(0) += 1;
         }
@@ -269,7 +270,7 @@ fn extract_domain(url: &str) -> String {
 fn infer_git_config_value(repo_paths: &[String], key: &str) -> String {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for repo_path in repo_paths {
-        let Ok(Some(value)) = git::read_repo_config_value(repo_path, key) else {
+        let Ok(Some(value)) = crate::git::utils::read_repo_config_value(repo_path, key) else {
             continue;
         };
         let trimmed = value.trim();

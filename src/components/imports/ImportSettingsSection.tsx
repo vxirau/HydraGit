@@ -139,10 +139,6 @@ export function ImportSettingsSection({
         <div>
           <div className="sectionTitle">Import</div>
           <h3>Other Clients</h3>
-          <p>
-            Scan installed Git clients, review what HydraGit found, then import any combination of
-            sources into HydraGit’s own SQLite-backed config storage as a one-time migration.
-          </p>
         </div>
       </div>
 
@@ -169,11 +165,9 @@ export function ImportSettingsSection({
                     </div>
                     <div className="importSourceMeta">
                       <h4>{source.label}</h4>
-                      <p>
-                        {preview
-                          ? `${preview.profiles.length} profiles and ${selectedRepoCount} selected repositories ready to import`
-                          : "No preview loaded yet"}
-                      </p>
+                      {preview ? (
+                        <p>{preview.profiles.length} profiles · {selectedRepoCount} repos selected</p>
+                      ) : null}
                     </div>
                   </div>
 
@@ -201,20 +195,12 @@ export function ImportSettingsSection({
                 {!preview && !previewError && !isLoading ? (
                   <div className="settingsEmptyState compact">
                     <h4>Preview required</h4>
-                    <p>
-                      HydraGit will only import reviewed data. Scan this source first to inspect
-                      profiles, repositories, and inferred Git identity metadata.
-                    </p>
                   </div>
                 ) : null}
 
                 {isLoading ? (
                   <div className="settingsEmptyState compact">
                     <h4>Inspecting {source.label}</h4>
-                    <p>
-                      Reading local config files, resolving repositories, and preparing a migration
-                      preview.
-                    </p>
                   </div>
                 ) : null}
 
@@ -363,14 +349,6 @@ export function ImportSettingsSection({
           </div>
 
           <div className="newTabInfoCard">
-            <h3>Migration Model</h3>
-            <p>
-              Imports are additive. You can scan and combine multiple clients in one apply step,
-              and HydraGit converts the reviewed result into its own database and config folder.
-            </p>
-          </div>
-
-          <div className="newTabInfoCard">
             <h3>Detected Sources</h3>
             <div className="importSourceSummaryList">
               {importSources.map((source) => {
@@ -390,10 +368,6 @@ export function ImportSettingsSection({
 
           <div className="newTabInfoCard">
             <h3>Skipped Paths</h3>
-            <p>
-              Invalid or missing working trees stay out of the migration. HydraGit only imports
-              repositories it can validate locally.
-            </p>
             <div className="importSkippedList">
               {importSources.flatMap((source) =>
                 (previews[source.key]?.skipped_paths ?? []).slice(0, 4).map((path) => (

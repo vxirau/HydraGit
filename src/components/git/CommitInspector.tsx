@@ -74,7 +74,8 @@ export function CommitInspector({
           {details.files.map((file) => (
             <div key={`${details.hash}-${file.path}`} className="changeRow commitFileRow">
               <div>
-                <strong>{file.path}</strong>
+                <strong title={file.path}>{basename(file.path)}</strong>
+                <span className="changePath">{file.path}</span>
                 <span>{file.status}</span>
               </div>
               <div className="commitFileStats">
@@ -87,6 +88,11 @@ export function CommitInspector({
       </div>
     </div>
   );
+}
+
+function basename(path: string) {
+  const parts = path.split("/");
+  return parts[parts.length - 1] || path;
 }
 
 function avatarInitials(author: string) {

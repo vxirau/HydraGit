@@ -34,6 +34,7 @@ import type {
 
 const defaultProfileForm: ProfileInput = {
   name: "",
+  profile_avatar_path: "",
   host: "GitHub",
   host_domain: "",
   author_name: "",

@@ -1,13 +1,8 @@
 mod commands;
 mod git;
-mod gitkraken;
-mod gitnuro;
-mod import_source;
 mod imports;
-mod lithiumgit;
-mod model;
+mod models;
 mod ssh;
-mod sourcegit;
 mod state;
 mod storage;
 
