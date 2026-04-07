@@ -72,14 +72,12 @@ export interface RecentRepo {
   path: string;
 }
 
-export interface GitKrakenImportResult {
-  state: PersistedState;
-  imported_profiles: number;
-  imported_tabs: number;
-  skipped_paths: string[];
+export interface ImportSourceInfo {
+  key: string;
+  label: string;
 }
 
-export interface GitKrakenImportPreviewProfile {
+export interface ImportPreviewProfile {
   source_ref: string;
   name: string;
   host: GitHost;
@@ -89,17 +87,20 @@ export interface GitKrakenImportPreviewProfile {
   repo_paths: string[];
 }
 
-export interface GitKrakenImportPreview {
-  profiles: GitKrakenImportPreviewProfile[];
+export interface ImportPreview {
+  source_key: string;
+  source_label: string;
+  profiles: ImportPreviewProfile[];
+  recent_repos: string[];
   skipped_paths: string[];
 }
 
-export interface GitKrakenImportRepoSelection {
+export interface ImportRepoSelection {
   path: string;
   selected: boolean;
 }
 
-export interface GitKrakenImportSelection {
+export interface ImportSelection {
   source_ref: string;
   selected: boolean;
   name: string;
@@ -107,7 +108,27 @@ export interface GitKrakenImportSelection {
   host_domain: string;
   author_name: string;
   author_email: string;
-  repos: GitKrakenImportRepoSelection[];
+  repos: ImportRepoSelection[];
+}
+
+export interface ImportRequest {
+  source_key: string;
+  profiles: ImportSelection[];
+}
+
+export interface ImportResultSummary {
+  source_key: string;
+  imported_profiles: number;
+  imported_tabs: number;
+  skipped_paths: string[];
+}
+
+export interface BatchImportResult {
+  state: PersistedState;
+  imported_profiles: number;
+  imported_tabs: number;
+  skipped_paths: string[];
+  results: ImportResultSummary[];
 }
 
 export interface BranchInfo {
@@ -120,14 +141,52 @@ export interface HistoryEntry {
   graph: string;
   hash: string;
   author: string;
+  author_email: string;
   date: string;
   subject: string;
   decorations: string;
+  refs: HistoryRef[];
+}
+
+export type HistoryRefKind =
+  | "head"
+  | "local_branch"
+  | "remote_branch"
+  | "tag"
+  | "other";
+
+export interface HistoryRef {
+  name: string;
+  kind: HistoryRefKind;
+  current: boolean;
 }
 
 export interface FileChange {
   path: string;
   status: string;
+}
+
+export interface CommitFileChange {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface CommitDetails {
+  hash: string;
+  short_hash: string;
+  subject: string;
+  body: string;
+  author: string;
+  author_email: string;
+  date: string;
+  parents: string[];
+  refs: HistoryRef[];
+  files: CommitFileChange[];
+  changed_files: number;
+  additions: number;
+  deletions: number;
 }
 
 export interface RepoSnapshot {

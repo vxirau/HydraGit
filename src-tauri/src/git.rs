@@ -1,4 +1,5 @@
 use anyhow::{anyhow, Context, Result};
+use git2::{ErrorCode, Repository, Signature};
 use serde::Serialize;
 use std::fs;
 use std::path::Path;
@@ -47,15 +48,59 @@ pub struct HistoryEntry {
     pub graph: String,
     pub hash: String,
     pub author: String,
+    pub author_email: String,
     pub date: String,
     pub subject: String,
     pub decorations: String,
+    pub refs: Vec<HistoryRef>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryRefKind {
+    Head,
+    LocalBranch,
+    RemoteBranch,
+    Tag,
+    Other,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryRef {
+    pub name: String,
+    pub kind: HistoryRefKind,
+    pub current: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FileChange {
     pub path: String,
     pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CommitDetails {
+    pub hash: String,
+    pub short_hash: String,
+    pub subject: String,
+    pub body: String,
+    pub author: String,
+    pub author_email: String,
+    pub date: String,
+    pub parents: Vec<String>,
+    pub refs: Vec<HistoryRef>,
+    pub files: Vec<CommitFileChange>,
+    pub changed_files: usize,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CommitFileChange {
+    pub path: String,
+    pub status: String,
+    pub additions: usize,
+    pub deletions: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -81,17 +126,9 @@ pub enum ConflictChunk {
 }
 
 pub fn validate_repo(path: &str) -> Result<()> {
-    let output = run_git(
-        Some(path),
-        &GitIdentity::default(),
-        ["rev-parse", "--is-inside-work-tree"],
-    )?;
-
-    if output.trim() == "true" {
-        Ok(())
-    } else {
-        Err(anyhow!("{path} is not a Git working tree"))
-    }
+    Repository::open(path)
+        .map(|_| ())
+        .with_context(|| format!("{path} is not a Git working tree"))
 }
 
 pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapshot> {
@@ -122,7 +159,7 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
             "--all",
             "-n",
             &options.commit_limit.max(50).min(5000).to_string(),
-            "--pretty=format:%x1f%h%x1f%an%x1f%ad%x1f%s%x1f%d",
+            "--pretty=format:%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%d",
         ],
     )?;
 
@@ -131,6 +168,47 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
     snapshot.branches = parse_branches(&branches_output);
     snapshot.history = parse_history(&history_output);
     Ok(snapshot)
+}
+
+pub fn load_commit_details(path: &str, commit_hash: &str) -> Result<CommitDetails> {
+    validate_repo(path)?;
+
+    let metadata_output = run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "show",
+            "-s",
+            "--date=iso",
+            "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%b%x1f%P%x1f%d",
+            commit_hash,
+        ],
+    )?;
+    let file_output = run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "show",
+            "--numstat",
+            "--format=",
+            "--find-renames",
+            commit_hash,
+        ],
+    )?;
+    let status_output = run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-status",
+            "-r",
+            commit_hash,
+        ],
+    )?;
+
+    parse_commit_details(&metadata_output, &file_output, &status_output)
 }
 
 pub fn fetch(
@@ -157,50 +235,145 @@ pub fn push(path: &str, identity: &GitIdentity, options: SnapshotOptions) -> Res
 
 pub fn stage_all(
     path: &str,
-    identity: &GitIdentity,
+    _identity: &GitIdentity,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    run_git(Some(path), identity, ["add", "-A"])?;
+    let repo = Repository::open(path)?;
+    let mut index = repo.index()?;
+    index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
+    index.write()?;
     load_snapshot(path, options)
 }
 
 pub fn stage_file(
     path: &str,
-    identity: &GitIdentity,
+    _identity: &GitIdentity,
     file: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    run_git_path(Some(path), identity, &["add", "--"], file)?;
+    let repo = Repository::open(path)?;
+    let mut index = repo.index()?;
+    index.add_path(Path::new(file))?;
+    index.write()?;
     load_snapshot(path, options)
 }
 
 pub fn unstage_file(
     path: &str,
-    identity: &GitIdentity,
+    _identity: &GitIdentity,
     file: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    run_git_path(Some(path), identity, &["restore", "--staged", "--"], file)?;
+    let repo = Repository::open(path)?;
+    let head = repo.head()?;
+    let head_commit = repo.find_commit(head.target().ok_or_else(|| anyhow!("No HEAD commit"))?)?;
+    let head_tree = head_commit.tree()?;
+    let mut index = repo.index()?;
+    let file_path = Path::new(file);
+    
+    // Get the entry from HEAD tree and convert to index entry
+    if let Ok(tree_entry) = head_tree.get_path(file_path) {
+        let object = tree_entry.to_object(&repo)?;
+        if let Some(blob) = object.as_blob() {
+            let index_entry = git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: tree_entry.filemode() as u32,
+                uid: 0,
+                gid: 0,
+                file_size: blob.content().len() as u32,
+                id: blob.id(),
+                flags: 0,
+                flags_extended: 0,
+                path: file.as_bytes().to_vec(),
+            };
+            index.add(&index_entry)?;
+        }
+    } else {
+        index.remove_path(file_path)?;
+    }
+    index.write()?;
     load_snapshot(path, options)
 }
 
 pub fn checkout_branch(
     path: &str,
-    identity: &GitIdentity,
+    _identity: &GitIdentity,
     branch: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    run_git(Some(path), identity, ["checkout", branch])?;
+    let repo = Repository::open(path)?;
+
+    // Find the branch reference
+    let ref_name = if branch.starts_with("refs/heads/") {
+        branch.to_string()
+    } else {
+        format!("refs/heads/{}", branch)
+    };
+
+    let reference = repo.find_reference(&ref_name)?;
+    let commit = repo.find_commit(reference.target().ok_or_else(|| anyhow!("No branch target"))?)?;
+
+    // Checkout the tree
+    let tree = commit.tree()?;
+    let tree_object = tree.as_object();
+    repo.checkout_tree(tree_object, Some(git2::build::CheckoutBuilder::new().force()))?;
+
+    // Move HEAD to the branch
+    repo.set_head(&ref_name)?;
+
     load_snapshot(path, options)
 }
 
 pub fn create_branch(
     path: &str,
-    identity: &GitIdentity,
+    _identity: &GitIdentity,
     branch: &str,
+    start_point: Option<&str>,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    run_git(Some(path), identity, ["checkout", "-b", branch])?;
+    let repo = Repository::open(path)?;
+
+    // Get the start point commit
+    let start_ref = start_point.filter(|s| !s.trim().is_empty()).unwrap_or("HEAD");
+    let object = repo.revparse_single(start_ref)?;
+    let commit = object.peel_to_commit()?;
+
+    // Create the branch
+    let new_branch = repo.branch(branch, &commit, false)?;
+    let branch_ref = new_branch.get().name().ok_or_else(|| anyhow!("Invalid branch name"))?;
+
+    // Checkout the new branch
+    let tree = commit.tree()?;
+    let tree_object = tree.as_object();
+    repo.checkout_tree(tree_object, Some(git2::build::CheckoutBuilder::new().force()))?;
+    repo.set_head(branch_ref)?;
+
+    load_snapshot(path, options)
+}
+
+pub fn checkout_commit(
+    path: &str,
+    _identity: &GitIdentity,
+    commit_hash: &str,
+    options: SnapshotOptions,
+) -> Result<RepoSnapshot> {
+    let repo = Repository::open(path)?;
+
+    // Find the commit
+    let object = repo.revparse_single(commit_hash)?;
+    let commit = object.peel_to_commit()?;
+
+    // Checkout the tree (detached HEAD)
+    let tree = commit.tree()?;
+    let tree_object = tree.as_object();
+    repo.checkout_tree(tree_object, Some(git2::build::CheckoutBuilder::new().force()))?;
+
+    // Set detached HEAD
+    repo.set_head_detached(commit.id())?;
+
     load_snapshot(path, options)
 }
 
@@ -211,12 +384,53 @@ pub fn commit(
     description: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    let mut command = build_git_command(Some(path), identity);
-    command.arg("commit").arg("-m").arg(summary);
-    if !description.trim().is_empty() {
-        command.arg("-m").arg(description);
-    }
-    run_command(command, "git commit")?;
+    let repo = Repository::open(path)?;
+    let mut index = repo.index()?;
+    let tree_id = index.write_tree()?;
+    let tree = repo.find_tree(tree_id)?;
+
+    // Get parent commit (HEAD) - we need to keep it alive for the reference
+    let head_commit = match repo.head() {
+        Ok(head) => {
+            let commit_id = head.target().ok_or_else(|| anyhow!("No HEAD target"))?;
+            Some(repo.find_commit(commit_id)?)
+        }
+        Err(_) => None, // Initial commit has no parents
+    };
+
+    // Build commit message
+    let message = if description.trim().is_empty() {
+        summary.to_owned()
+    } else {
+        format!("{}\n\n{}", summary, description)
+    };
+
+    // Create signatures
+    let author = if !identity.author_name.trim().is_empty() && !identity.author_email.trim().is_empty() {
+        Signature::new(&identity.author_name, &identity.author_email, &git2::Time::new(0, 0))?
+    } else {
+        repo.signature()?
+    };
+    let committer = author.clone();
+
+    // Create the commit with parent references
+    let parent_refs: Vec<&git2::Commit> = match &head_commit {
+        Some(commit) => vec![commit],
+        None => vec![],
+    };
+    
+    let commit_id = repo.commit(
+        Some("HEAD"),
+        &author,
+        &committer,
+        &message,
+        &tree,
+        &parent_refs,
+    )?;
+
+    // Update HEAD reference
+    repo.set_head_detached(commit_id)?;
+
     load_snapshot(path, options)
 }
 
@@ -235,26 +449,19 @@ pub fn clone_repo(url: &str, destination: &str, identity: &GitIdentity) -> Resul
     Ok(())
 }
 
-pub fn init_repo(destination: &str, identity: &GitIdentity, default_branch_name: &str) -> Result<()> {
+pub fn init_repo(destination: &str, _identity: &GitIdentity, default_branch_name: &str) -> Result<()> {
     fs::create_dir_all(destination)
         .with_context(|| format!("Unable to create repository directory {destination}"))?;
-    if default_branch_name.trim().is_empty() {
-        run_git(Some(destination), identity, ["init"])?;
-    } else {
-        let mut command = build_git_command(Some(destination), identity);
-        command.arg("init").arg("-b").arg(default_branch_name.trim());
-        run_command(command, "git init")?;
-    }
+    let mut opts = git2::RepositoryInitOptions::new();
+    opts.initial_head(default_branch_name.trim().trim_end_matches('/'));
+    Repository::init_opts(destination, &opts)?;
     Ok(())
 }
 
 pub fn read_repo_config_value(path: &str, key: &str) -> Result<Option<String>> {
-    let output = run_git(
-        Some(path),
-        &GitIdentity::default(),
-        ["config", "--get", key],
-    );
-    match output {
+    let repo = Repository::open(path)?;
+    let config = repo.config()?;
+    match config.get_string(key) {
         Ok(value) => {
             let trimmed = value.trim().to_owned();
             if trimmed.is_empty() {
@@ -263,7 +470,13 @@ pub fn read_repo_config_value(path: &str, key: &str) -> Result<Option<String>> {
                 Ok(Some(trimmed))
             }
         }
-        Err(_) => Ok(None),
+        Err(e) => {
+            if e.code() == ErrorCode::NotFound {
+                Ok(None)
+            } else {
+                Err(e.into())
+            }
+        }
     }
 }
 
@@ -277,7 +490,7 @@ pub fn load_conflict_file(repo_path: &str, file_path: &str) -> Result<ConflictFi
 
 pub fn save_conflict_resolution(
     path: &str,
-    identity: &GitIdentity,
+    _identity: &GitIdentity,
     file_path: &str,
     resolved_content: &str,
     stage_after: bool,
@@ -288,7 +501,10 @@ pub fn save_conflict_resolution(
         .with_context(|| format!("Unable to write resolved file {}", absolute_path.display()))?;
 
     if stage_after {
-        run_git_path(Some(path), identity, &["add", "--"], file_path)?;
+        let repo = Repository::open(path)?;
+        let mut index = repo.index()?;
+        index.add_path(Path::new(file_path))?;
+        index.write()?;
     }
 
     load_snapshot(path, options)
@@ -296,22 +512,33 @@ pub fn save_conflict_resolution(
 
 pub fn resolve_conflict_side(
     path: &str,
-    identity: &GitIdentity,
+    _identity: &GitIdentity,
     file_path: &str,
     side: ConflictSide,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    let side_flag = match side {
-        ConflictSide::Ours => "--ours",
-        ConflictSide::Theirs => "--theirs",
+    let repo = Repository::open(path)?;
+    let head = repo.head()?;
+    let head_commit = repo.find_commit(head.target().ok_or_else(|| anyhow!("No HEAD commit"))?)?;
+    let their_ref = repo.find_reference("MERGE_HEAD")?;
+    let their_commit = repo.find_commit(their_ref.target().ok_or_else(|| anyhow!("No MERGE_HEAD"))?)?;
+    let file_path_obj = Path::new(file_path);
+    let blob_id = match side {
+        ConflictSide::Ours => {
+            let tree = head_commit.tree()?;
+            tree.get_path(file_path_obj)?.id()
+        }
+        ConflictSide::Theirs => {
+            let tree = their_commit.tree()?;
+            tree.get_path(file_path_obj)?.id()
+        }
     };
-    run_git_path(
-        Some(path),
-        identity,
-        &["checkout", side_flag, "--"],
-        file_path,
-    )?;
-    run_git_path(Some(path), identity, &["add", "--"], file_path)?;
+    let blob = repo.find_blob(blob_id)?;
+    fs::write(Path::new(path).join(file_path_obj), blob.content())
+        .with_context(|| format!("Unable to write resolved file {}", file_path))?;
+    let mut index = repo.index()?;
+    index.add_path(file_path_obj)?;
+    index.write()?;
     load_snapshot(path, options)
 }
 
@@ -529,20 +756,193 @@ fn parse_history(output: &str) -> Vec<HistoryEntry> {
             let graph = parts.next()?.to_owned();
             let hash = parts.next()?.to_owned();
             let author = parts.next()?.to_owned();
+            let author_email = parts.next()?.to_owned();
             let date = parts.next()?.to_owned();
             let subject = parts.next()?.to_owned();
             let decorations = parts.next().unwrap_or_default().trim().to_owned();
+            let refs = parse_refs(&decorations);
 
             Some(HistoryEntry {
                 graph,
                 hash,
                 author,
+                author_email,
                 date,
                 subject,
                 decorations,
+                refs,
             })
         })
         .collect()
+}
+
+fn parse_commit_details(
+    metadata_output: &str,
+    file_output: &str,
+    status_output: &str,
+) -> Result<CommitDetails> {
+    let mut parts = metadata_output.trim_end().split('\x1f');
+    let hash = parts
+        .next()
+        .ok_or_else(|| anyhow!("Missing commit hash in commit details"))?
+        .to_owned();
+    let short_hash = parts.next().unwrap_or_default().to_owned();
+    let author = parts.next().unwrap_or_default().to_owned();
+    let author_email = parts.next().unwrap_or_default().to_owned();
+    let date = parts.next().unwrap_or_default().to_owned();
+    let subject = parts.next().unwrap_or_default().to_owned();
+    let body = parts.next().unwrap_or_default().trim().to_owned();
+    let parents = parts
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let decorations = parts.next().unwrap_or_default().trim().to_owned();
+    let refs = parse_refs(&decorations);
+
+    let mut status_by_path = std::collections::HashMap::new();
+    for line in status_output.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut columns = line.split('\t');
+        let raw_status = columns.next().unwrap_or_default().trim();
+        let status = decode_name_status(raw_status);
+        let path = columns.last().unwrap_or_default().trim();
+        if path.is_empty() {
+            continue;
+        }
+        status_by_path.insert(path.to_owned(), status);
+    }
+
+    let mut additions = 0usize;
+    let mut deletions = 0usize;
+    let mut files = Vec::new();
+    for line in file_output.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        let mut columns = line.split('\t');
+        let added_raw = columns.next().unwrap_or("0").trim();
+        let deleted_raw = columns.next().unwrap_or("0").trim();
+        let path = columns.last().unwrap_or_default().trim();
+        if path.is_empty() {
+            continue;
+        }
+
+        let file_additions = parse_numstat_value(added_raw);
+        let file_deletions = parse_numstat_value(deleted_raw);
+        additions += file_additions;
+        deletions += file_deletions;
+
+        files.push(CommitFileChange {
+            path: path.to_owned(),
+            status: status_by_path
+                .get(path)
+                .cloned()
+                .unwrap_or_else(|| "Modified".to_owned()),
+            additions: file_additions,
+            deletions: file_deletions,
+        });
+    }
+
+    Ok(CommitDetails {
+        hash,
+        short_hash,
+        subject,
+        body,
+        author,
+        author_email,
+        date,
+        parents,
+        refs,
+        changed_files: files.len(),
+        additions,
+        deletions,
+        files,
+    })
+}
+
+fn parse_numstat_value(value: &str) -> usize {
+    if value == "-" {
+        0
+    } else {
+        value.parse().unwrap_or(0)
+    }
+}
+
+fn decode_name_status(status: &str) -> String {
+    match status.chars().next().unwrap_or('M') {
+        'A' => "Added".to_owned(),
+        'D' => "Deleted".to_owned(),
+        'R' => "Renamed".to_owned(),
+        'C' => "Copied".to_owned(),
+        'T' => "Type changed".to_owned(),
+        'M' => "Modified".to_owned(),
+        _ => "Modified".to_owned(),
+    }
+}
+
+fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
+    let trimmed = decorations
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches(')')
+        .trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+
+    let mut refs = Vec::new();
+    for token in trimmed.split(',').map(str::trim).filter(|token| !token.is_empty()) {
+        if let Some((left, right)) = token.split_once(" -> ") {
+            if left == "HEAD" {
+                refs.push(HistoryRef {
+                    name: right.trim().to_owned(),
+                    kind: classify_ref(right.trim()),
+                    current: true,
+                });
+                continue;
+            }
+
+            if left.ends_with("/HEAD") {
+                refs.push(HistoryRef {
+                    name: right.trim().to_owned(),
+                    kind: classify_ref(right.trim()),
+                    current: false,
+                });
+                continue;
+            }
+        }
+
+        refs.push(HistoryRef {
+            name: token.to_owned(),
+            kind: classify_ref(token),
+            current: false,
+        });
+    }
+
+    refs
+}
+
+fn classify_ref(token: &str) -> HistoryRefKind {
+    if token == "HEAD" {
+        HistoryRefKind::Head
+    } else if let Some(rest) = token.strip_prefix("tag: ") {
+        if !rest.trim().is_empty() {
+            HistoryRefKind::Tag
+        } else {
+            HistoryRefKind::Other
+        }
+    } else if token.contains('/') {
+        HistoryRefKind::RemoteBranch
+    } else if token.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')) {
+        HistoryRefKind::LocalBranch
+    } else {
+        HistoryRefKind::Other
+    }
 }
 
 fn describe_change(code: &str) -> String {
@@ -564,17 +964,6 @@ fn run_git<const N: usize>(
 ) -> Result<String> {
     let mut command = build_git_command(repo_path, identity);
     command.args(args);
-    run_command(command, "git")
-}
-
-fn run_git_path(
-    repo_path: Option<&str>,
-    identity: &GitIdentity,
-    args: &[&str],
-    path: &str,
-) -> Result<String> {
-    let mut command = build_git_command(repo_path, identity);
-    command.args(args).arg(path);
     run_command(command, "git")
 }
 

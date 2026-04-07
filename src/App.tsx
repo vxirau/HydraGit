@@ -4,22 +4,24 @@ import {
   startTransition,
   useDeferredValue,
   useEffect,
+  useCallback,
   useMemo,
+  useRef,
   useState,
 } from "react";
-import { ConflictPanel } from "./components/ConflictPanel";
-import { CommandBar } from "./components/CommandBar";
-import { MergeResolverModal } from "./components/MergeResolverModal";
-import { NewTabHub } from "./components/NewTabHub";
-import { RepoTabBar } from "./components/RepoTabBar";
-import { RepoSidebar } from "./components/RepoSidebar";
-import { SettingsModal } from "./components/SettingsModal";
+import { AppOverlays } from "./components/shell/AppOverlays";
+import { AppTopChrome } from "./components/shell/AppTopChrome";
+import { AppWorkspace } from "./components/shell/AppWorkspace";
+import { SettingsModal } from "./components/settings/SettingsModal";
+import { useEscapeBackNavigation } from "./hooks/useEscapeBackNavigation";
 import type {
   AppPreferences,
+  BatchImportResult,
+  CommitDetails,
   ConflictFile,
-  GitKrakenImportPreview,
-  GitKrakenImportResult,
-  GitKrakenImportSelection,
+  ImportPreview,
+  ImportRequest,
+  ImportSourceInfo,
   IntegrationInput,
   IntegrationProvider,
   PersistedState,
@@ -28,15 +30,7 @@ import type {
   ProfileSshInput,
   RepoSnapshot,
   RepoTab,
-  GitHost,
 } from "./types";
-
-const hostLabels: Record<GitHost, string> = {
-  GitHub: "GitHub",
-  GitLab: "GitLab",
-  SelfHostedGitLab: "Self-hosted GitLab",
-  GenericGit: "Generic Git",
-};
 
 const defaultProfileForm: ProfileInput = {
   name: "",
@@ -64,12 +58,16 @@ const emptyState: PersistedState = {
 
 const statusFallback = "HydraGit ready";
 
+interface RepoLoadingOverlayState {
+  title: string;
+  detail: string;
+}
+
 function App() {
   const [state, setState] = useState<PersistedState>(emptyState);
   const [repoSnapshots, setRepoSnapshots] = useState<Record<string, RepoSnapshot>>({});
   const [commitMessage, setCommitMessage] = useState<Record<string, string>>({});
   const [commitDescription, setCommitDescription] = useState<Record<string, string>>({});
-  const [branchDrafts, setBranchDrafts] = useState<Record<string, string>>({});
   const [commitSearch, setCommitSearch] = useState("");
   const [status, setStatus] = useState(statusFallback);
   const [loadingSnapshot, setLoadingSnapshot] = useState<string | null>(null);
@@ -88,20 +86,34 @@ function App() {
   const [loadingConflictPath, setLoadingConflictPath] = useState<string | null>(null);
   const [showNewTabHub, setShowNewTabHub] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [gitKrakenPreview, setGitKrakenPreview] = useState<GitKrakenImportPreview | null>(null);
-  const [loadingGitKrakenPreview, setLoadingGitKrakenPreview] = useState(false);
-  const [applyingGitKrakenImport, setApplyingGitKrakenImport] = useState(false);
+  const [importSources, setImportSources] = useState<ImportSourceInfo[]>([]);
+  const [importPreviews, setImportPreviews] = useState<Record<string, ImportPreview>>({});
+  const [importPreviewErrors, setImportPreviewErrors] = useState<Record<string, string | null>>({});
+  const [loadingImportSourceKey, setLoadingImportSourceKey] = useState<string | null>(null);
+  const [applyingImports, setApplyingImports] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [savingProfiles, setSavingProfiles] = useState(false);
   const [savingSsh, setSavingSsh] = useState(false);
   const [savingIntegrations, setSavingIntegrations] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
+  const [selectedHistoryCommit, setSelectedHistoryCommit] = useState<Record<string, string | null>>({});
+  const [commitDetails, setCommitDetails] = useState<Record<string, CommitDetails>>({});
+  const [loadingCommitHash, setLoadingCommitHash] = useState<string | null>(null);
+  const [repoLoadingOverlay, setRepoLoadingOverlay] = useState<RepoLoadingOverlayState | null>(null);
+  const repoLoadingTimeoutRef = useRef<number | null>(null);
 
   const deferredCommitSearch = useDeferredValue(commitSearch.trim().toLowerCase());
 
   useEffect(() => {
     void loadState();
   }, []);
+
+  useEffect(() => {
+    if (showSettingsModal && importSources.length === 0) {
+      void loadImportSources();
+    }
+  }, [showSettingsModal, importSources.length]);
 
   const activeProfile = useMemo(() => {
     return state.profiles.find((profile) => profile.id === state.active_profile_id) ?? null;
@@ -122,10 +134,16 @@ function App() {
       return history;
     }
     return history.filter((entry) => {
-      const haystack = `${entry.hash} ${entry.subject} ${entry.author} ${entry.decorations}`.toLowerCase();
+      const refText = entry.refs.map((ref) => ref.name).join(" ");
+      const haystack =
+        `${entry.hash} ${entry.subject} ${entry.author} ${entry.author_email} ${entry.decorations} ${refText}`.toLowerCase();
       return haystack.includes(deferredCommitSearch);
     });
   }, [activeSnapshot, deferredCommitSearch]);
+
+  const selectedCommitHash = activeTab ? selectedHistoryCommit[activeTab.id] ?? null : null;
+  const selectedCommitDetails =
+    selectedCommitHash != null ? commitDetails[selectedCommitHash] : undefined;
 
   const resolvedConflictContent = useMemo(() => {
     if (!activeConflict) {
@@ -141,6 +159,72 @@ function App() {
       })
       .join("");
   }, [activeConflict]);
+
+  const handleEscapeBack = useCallback(() => {
+    if (activeConflict) {
+      setActiveConflict(null);
+      return;
+    }
+
+    if (showAboutModal) {
+      setShowAboutModal(false);
+      return;
+    }
+
+    if (showCloneModal) {
+      setShowCloneModal(false);
+      return;
+    }
+
+    if (showCreateModal) {
+      setShowCreateModal(false);
+      return;
+    }
+
+    if (showProfileModal) {
+      setShowProfileModal(false);
+      return;
+    }
+
+    if (showSettingsModal) {
+      setShowSettingsModal(false);
+      return;
+    }
+
+    if (activeTab && selectedHistoryCommit[activeTab.id]) {
+      startTransition(() => {
+        setSelectedHistoryCommit((current) => ({ ...current, [activeTab.id]: null }));
+      });
+      return;
+    }
+
+    if (showNewTabHub && activeTab) {
+      setShowNewTabHub(false);
+    }
+  }, [
+    activeConflict,
+    activeTab,
+    selectedHistoryCommit,
+    showAboutModal,
+    showCloneModal,
+    showCreateModal,
+    showNewTabHub,
+    showProfileModal,
+    showSettingsModal,
+  ]);
+
+  useEscapeBackNavigation(handleEscapeBack);
+
+  async function loadImportSources() {
+    try {
+      const sources = await invoke<ImportSourceInfo[]>("list_import_sources");
+      startTransition(() => {
+        setImportSources(sources);
+      });
+    } catch (error) {
+      setStatus(renderError("Unable to load import sources", error));
+    }
+  }
 
   async function loadState() {
     try {
@@ -158,15 +242,48 @@ function App() {
     if (!tab || !profile || repoSnapshots[tab.id]) {
       return;
     }
-    await refreshSnapshot(profile, tab);
+    await refreshSnapshot(profile, tab, {
+      overlayTitle: "Opening repo",
+      overlayDetail:
+        "Large repositories may take longer to open the first time. HydraGit is loading history, branches, and working tree state.",
+    });
   }
 
   useEffect(() => {
     void ensureSnapshot(activeTab, activeProfile);
   }, [activeTab, activeProfile]);
 
-  async function refreshSnapshot(profile: Profile, tab: RepoTab) {
+  function beginRepoLoadingOverlay(overlay: RepoLoadingOverlayState) {
+    if (repoLoadingTimeoutRef.current != null) {
+      window.clearTimeout(repoLoadingTimeoutRef.current);
+    }
+
+    repoLoadingTimeoutRef.current = window.setTimeout(() => {
+      setRepoLoadingOverlay(overlay);
+      repoLoadingTimeoutRef.current = null;
+    }, 180);
+  }
+
+  function endRepoLoadingOverlay() {
+    if (repoLoadingTimeoutRef.current != null) {
+      window.clearTimeout(repoLoadingTimeoutRef.current);
+      repoLoadingTimeoutRef.current = null;
+    }
+    setRepoLoadingOverlay(null);
+  }
+
+  async function refreshSnapshot(
+    profile: Profile,
+    tab: RepoTab,
+    options?: { overlayTitle?: string; overlayDetail?: string },
+  ) {
     try {
+      if (options?.overlayTitle && options.overlayDetail) {
+        beginRepoLoadingOverlay({
+          title: options.overlayTitle,
+          detail: options.overlayDetail,
+        });
+      }
       setLoadingSnapshot(tab.id);
       const snapshot = await invoke<RepoSnapshot>("load_repo_snapshot", {
         profileId: profile.id,
@@ -182,7 +299,40 @@ function App() {
     } catch (error) {
       setStatus(renderError(`Failed to refresh ${tab.name}`, error));
     } finally {
+      endRepoLoadingOverlay();
       setLoadingSnapshot((current) => (current === tab.id ? null : current));
+    }
+  }
+
+  async function selectCommit(entryHash: string) {
+    const tab = activeTab;
+    const profile = activeProfile;
+    if (!tab || !profile) {
+      return;
+    }
+
+    startTransition(() => {
+      setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: entryHash }));
+    });
+
+    if (commitDetails[entryHash]) {
+      return;
+    }
+
+    try {
+      setLoadingCommitHash(entryHash);
+      const details = await invoke<CommitDetails>("load_commit_details", {
+        profileId: profile.id,
+        repoPath: tab.path,
+        commitHash: entryHash,
+      });
+      startTransition(() => {
+        setCommitDetails((current) => ({ ...current, [entryHash]: details }));
+      });
+    } catch (error) {
+      setStatus(renderError(`Failed to load commit ${entryHash}`, error));
+    } finally {
+      setLoadingCommitHash((current) => (current === entryHash ? null : current));
     }
   }
 
@@ -372,29 +522,43 @@ function App() {
       return;
     }
 
-    const nextState = await mutateState(
-      "clone_repo",
-      {
-        profileId: profile.id,
-        url: cloneUrl.trim(),
-        destinationParent: cloneParent.trim(),
-        folderName: cloneFolderName.trim(),
-      },
-      `Cloned ${cloneFolderName.trim()}`,
-    );
+    beginRepoLoadingOverlay({
+      title: "Cloning repo",
+      detail:
+        "HydraGit is cloning the repository and preparing the first local snapshot. Larger repositories may take longer.",
+    });
 
-    if (nextState) {
-      setShowCloneModal(false);
-      setCloneUrl("");
-      setCloneParent("");
-      setCloneFolderName("");
-      setShowNewTabHub(false);
-      const nextProfile = nextState.profiles.find((item) => item.id === profile.id) ?? null;
-      const nextTab =
-        nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
-      if (nextProfile && nextTab) {
-        await refreshSnapshot(nextProfile, nextTab);
+    try {
+      const nextState = await mutateState(
+        "clone_repo",
+        {
+          profileId: profile.id,
+          url: cloneUrl.trim(),
+          destinationParent: cloneParent.trim(),
+          folderName: cloneFolderName.trim(),
+        },
+        `Cloned ${cloneFolderName.trim()}`,
+      );
+
+      if (nextState) {
+        setShowCloneModal(false);
+        setCloneUrl("");
+        setCloneParent("");
+        setCloneFolderName("");
+        setShowNewTabHub(false);
+        const nextProfile = nextState.profiles.find((item) => item.id === profile.id) ?? null;
+        const nextTab =
+          nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
+        if (nextProfile && nextTab) {
+          await refreshSnapshot(nextProfile, nextTab, {
+            overlayTitle: "Opening cloned repo",
+            overlayDetail:
+              "HydraGit is indexing branches, commit history, and the working tree for the new clone.",
+          });
+        }
       }
+    } finally {
+      endRepoLoadingOverlay();
     }
   }
 
@@ -421,43 +585,62 @@ function App() {
       return;
     }
 
-    const nextState = await mutateState(
-      "open_repo",
-      { profileId: profile.id, repoPath },
-      successLabel,
-    );
+    beginRepoLoadingOverlay({
+      title: "Opening repo",
+      detail:
+        "Large repositories may take longer to open the first time. We’ll load commit history, branches, and working tree state next.",
+    });
 
-    if (nextState) {
-      setShowNewTabHub(false);
-      const nextProfile = nextState.profiles.find((item) => item.id === profile.id) ?? null;
-      const nextTab =
-        nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
-      if (nextProfile && nextTab) {
-        await refreshSnapshot(nextProfile, nextTab);
-      }
-    }
-  }
-
-  async function loadGitKrakenPreview() {
     try {
-      setLoadingGitKrakenPreview(true);
-      const preview = await invoke<GitKrakenImportPreview>("preview_gitkraken_import");
-      setGitKrakenPreview(preview);
-      setStatus(
-        `Prepared GitKraken import preview with ${preview.profiles.length} workspaces`,
+      const nextState = await mutateState(
+        "open_repo",
+        { profileId: profile.id, repoPath },
+        successLabel,
       );
-    } catch (error) {
-      setStatus(renderError("GitKraken preview failed", error));
+
+      if (nextState) {
+        setShowNewTabHub(false);
+        const nextProfile = nextState.profiles.find((item) => item.id === profile.id) ?? null;
+        const nextTab =
+          nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
+        if (nextProfile && nextTab) {
+          await refreshSnapshot(nextProfile, nextTab, {
+            overlayTitle: "Opening repo",
+            overlayDetail:
+              "Large repositories may take longer to open the first time. We’ll optimize the view so future opens are faster.",
+          });
+        }
+      }
     } finally {
-      setLoadingGitKrakenPreview(false);
+      endRepoLoadingOverlay();
     }
   }
 
-  async function applyGitKrakenImport(profiles: GitKrakenImportSelection[]) {
+  async function loadImportPreview(sourceKey: string) {
     try {
-      setApplyingGitKrakenImport(true);
-      const result = await invoke<GitKrakenImportResult>("apply_gitkraken_import", {
-        input: { profiles },
+      setLoadingImportSourceKey(sourceKey);
+      const preview = await invoke<ImportPreview>("preview_import", { sourceKey });
+      startTransition(() => {
+        setImportPreviews((current) => ({ ...current, [sourceKey]: preview }));
+        setImportPreviewErrors((current) => ({ ...current, [sourceKey]: null }));
+      });
+      setStatus(`Prepared ${preview.source_label} import preview with ${preview.profiles.length} profiles`);
+    } catch (error) {
+      const message = renderError(`Import preview failed for ${sourceKey}`, error);
+      startTransition(() => {
+        setImportPreviewErrors((current) => ({ ...current, [sourceKey]: message }));
+      });
+      setStatus(message);
+    } finally {
+      setLoadingImportSourceKey((current) => (current === sourceKey ? null : current));
+    }
+  }
+
+  async function applyImports(imports: ImportRequest[]) {
+    try {
+      setApplyingImports(true);
+      const result = await invoke<BatchImportResult>("apply_imports", {
+        input: { imports },
       });
       startTransition(() => {
         setState(result.state);
@@ -477,12 +660,12 @@ function App() {
       const skippedLabel =
         result.skipped_paths.length > 0 ? `, ${result.skipped_paths.length} skipped` : "";
       setStatus(
-        `Imported ${result.imported_profiles} workspaces and ${result.imported_tabs} repositories from GitKraken${skippedLabel}`,
+        `Imported ${result.imported_profiles} profiles and ${result.imported_tabs} repositories from ${result.results.length} sources${skippedLabel}`,
       );
     } catch (error) {
-      setStatus(renderError("GitKraken import failed", error));
+      setStatus(renderError("Import failed", error));
     } finally {
-      setApplyingGitKrakenImport(false);
+      setApplyingImports(false);
     }
   }
 
@@ -514,27 +697,41 @@ function App() {
       return;
     }
 
-    const nextState = await mutateState(
-      "init_repo",
-      {
-        profileId: profile.id,
-        destinationParent: createParent.trim(),
-        folderName: createFolderName.trim(),
-      },
-      `Created ${createFolderName.trim()}`,
-    );
+    beginRepoLoadingOverlay({
+      title: "Creating repo",
+      detail:
+        "HydraGit is initializing the repository and preparing the first snapshot view.",
+    });
 
-    if (nextState) {
-      setShowCreateModal(false);
-      setCreateParent("");
-      setCreateFolderName("");
-      setShowNewTabHub(false);
-      const nextProfile = nextState.profiles.find((item) => item.id === profile.id) ?? null;
-      const nextTab =
-        nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
-      if (nextProfile && nextTab) {
-        await refreshSnapshot(nextProfile, nextTab);
+    try {
+      const nextState = await mutateState(
+        "init_repo",
+        {
+          profileId: profile.id,
+          destinationParent: createParent.trim(),
+          folderName: createFolderName.trim(),
+        },
+        `Created ${createFolderName.trim()}`,
+      );
+
+      if (nextState) {
+        setShowCreateModal(false);
+        setCreateParent("");
+        setCreateFolderName("");
+        setShowNewTabHub(false);
+        const nextProfile = nextState.profiles.find((item) => item.id === profile.id) ?? null;
+        const nextTab =
+          nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
+        if (nextProfile && nextTab) {
+          await refreshSnapshot(nextProfile, nextTab, {
+            overlayTitle: "Opening repo",
+            overlayDetail:
+              "HydraGit is loading the initial branch, history, and working tree for the new repository.",
+          });
+        }
       }
+    } finally {
+      endRepoLoadingOverlay();
     }
   }
 
@@ -618,20 +815,33 @@ function App() {
     });
   }
 
-  async function createBranch() {
+  async function createBranch(branchNameInput: string, startPoint?: string) {
     const tab = activeTab;
     if (!tab) {
       return;
     }
-    const branchName = (branchDrafts[tab.id] ?? "").trim();
+    const branchName = branchNameInput.trim();
     if (!branchName) {
       setStatus("Branch name is required");
       return;
     }
-    await runRepoMutation("create_branch", { branchName }, `Created branch ${branchName}`);
-    startTransition(() => {
-      setBranchDrafts((current) => ({ ...current, [tab.id]: "" }));
-    });
+    await runRepoMutation(
+      "create_branch",
+      startPoint ? { branchName, startPoint } : { branchName },
+      `Created branch ${branchName}`,
+    );
+  }
+
+  async function checkoutCommit(commitHash: string) {
+    await runRepoMutation("checkout_commit", { commitHash }, `Checked out ${commitHash}`);
+  }
+
+  async function createBranchFromCommit(commitHash: string) {
+    const branchName = window.prompt("New branch name", "");
+    if (!branchName) {
+      return;
+    }
+    await createBranch(branchName, commitHash);
   }
 
   async function refreshActiveTab() {
@@ -759,49 +969,16 @@ function App() {
     <div className="shell">
       <div className="shellGlow shellGlowLeft" />
       <div className="shellGlow shellGlowRight" />
-      <header className="topChrome">
-        <div className="topChromeSpacer" />
-        <div className="topChromeActions">
-          <button
-            className="chromeIconButton"
-            onClick={() => setShowSettingsModal(true)}
-            title="Settings"
-            aria-label="Open settings"
-          >
-            ⚙
-          </button>
-          <div className="profilePicker">
-            <span className="profilePickerLabel">Profile</span>
-            <select
-              value={state.active_profile_id ?? ""}
-              onChange={(event) => {
-                if (!event.target.value) {
-                  return;
-                }
-                void selectProfile(event.target.value);
-              }}
-              disabled={state.profiles.length === 0}
-            >
-              {state.profiles.length === 0 ? (
-                <option value="">No profiles</option>
-              ) : null}
-              {state.profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} · {hostLabels[profile.host]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button className="secondaryButton compactActionButton" onClick={() => setShowProfileModal(true)}>
-            New Profile
-          </button>
-        </div>
-      </header>
-
-      <RepoTabBar
-        tabs={activeProfile?.tabs ?? []}
-        activeTabId={activeProfile?.active_tab_id ?? null}
+      <AppTopChrome
+        activeProfile={activeProfile}
+        profiles={state.profiles}
         newTabActive={isNewTabActive}
+        onOpenSettings={() => setShowSettingsModal(true)}
+        onSelectProfile={(profileId) => {
+          void selectProfile(profileId);
+        }}
+        onOpenCreateProfile={() => setShowProfileModal(true)}
+        onManageProfiles={() => setShowSettingsModal(true)}
         onSelectTab={(tabId) => {
           void selectTab(tabId);
         }}
@@ -811,233 +988,110 @@ function App() {
         onOpenNewTab={() => setShowNewTabHub(true)}
       />
 
-      {!isNewTabActive ? (
-        activeTab ? (
-          <CommandBar
-            activeTab={activeTab}
-            activeSnapshot={activeSnapshot}
-            branchDraft={branchDrafts[activeTab.id] ?? ""}
-            commitSearch={commitSearch}
-            onBranchDraftChange={(value) => {
-              startTransition(() => {
-                setBranchDrafts((current) => ({ ...current, [activeTab.id]: value }));
-              });
-            }}
-            onCommitSearchChange={setCommitSearch}
-            onRefresh={() => {
-              void refreshActiveTab();
-            }}
-            onFetch={() => {
-              void runRepoMutation("fetch_repo", {}, "Fetched remotes");
-            }}
-            onPush={() => {
-              void runRepoMutation("push_repo", {}, "Pushed branch");
-            }}
-            onStageAll={() => {
-              void runRepoMutation("stage_all_changes", {}, "Staged all changes");
-            }}
-            onCreateBranch={() => {
-              void createBranch();
-            }}
-          />
-        ) : null
-      ) : null}
+      <AppWorkspace
+        isNewTabActive={isNewTabActive}
+        activeProfile={activeProfile}
+        recentRepos={state.recent_repos}
+        newTabSearch={newTabSearch}
+        onNewTabSearchChange={setNewTabSearch}
+        onOpenRepo={() => {
+          void openRepository();
+        }}
+        onOpenCloneRepo={() => setShowCloneModal(true)}
+        onOpenCreateRepo={() => setShowCreateModal(true)}
+        onOpenRecentRepo={(repoPath) => {
+          void openRepoPath(repoPath, "Opened recent repository");
+        }}
+        activeTab={activeTab}
+        activeSnapshot={activeSnapshot}
+        commitSearch={commitSearch}
+        onCommitSearchChange={setCommitSearch}
+        onRefresh={() => {
+          void refreshActiveTab();
+        }}
+        onFetch={() => {
+          void runRepoMutation("fetch_repo", {}, "Fetched remotes");
+        }}
+        onPush={() => {
+          void runRepoMutation("push_repo", {}, "Pushed branch");
+        }}
+        onStageAll={() => {
+          void runRepoMutation("stage_all_changes", {}, "Staged all changes");
+        }}
+        onCheckoutBranch={(branchName) => {
+          void runRepoMutation("checkout_branch", { branchName }, `Checked out ${branchName}`);
+        }}
+        onCreateBranch={(branchName) => {
+          void createBranch(branchName);
+        }}
+        sidebarCollapsed={sidebarCollapsed}
+        onExpandSidebar={() => setSidebarCollapsed(false)}
+        onCollapseSidebar={() => setSidebarCollapsed(true)}
+        sidebarFilter={sidebarFilter}
+        onSidebarFilterChange={setSidebarFilter}
+        filteredHistory={filteredHistory}
+        loadingSnapshot={loadingSnapshot}
+        selectedCommitHash={selectedCommitHash}
+        onSelectCommit={(commitHash) => {
+          void selectCommit(commitHash);
+        }}
+        onCheckoutCommit={(commitHash) => {
+          void checkoutCommit(commitHash);
+        }}
+        onCreateBranchFromCommit={(commitHash) => {
+          void createBranchFromCommit(commitHash);
+        }}
+        selectedCommitDetails={selectedCommitDetails}
+        loadingCommitHash={loadingCommitHash}
+        loadingConflictPath={loadingConflictPath}
+        commitMessage={activeTab ? commitMessage[activeTab.id] ?? "" : ""}
+        commitDescription={activeTab ? commitDescription[activeTab.id] ?? "" : ""}
+        onCommitMessageChange={(value) => {
+          const tab = activeTab;
+          if (!tab) {
+            return;
+          }
+          setCommitMessage((current) => ({ ...current, [tab.id]: value }));
+        }}
+        onCommitDescriptionChange={(value) => {
+          const tab = activeTab;
+          if (!tab) {
+            return;
+          }
+          setCommitDescription((current) => ({ ...current, [tab.id]: value }));
+        }}
+        onCommit={() => {
+          void commitChanges();
+        }}
+        onBackFromCommit={() => {
+          const tab = activeTab;
+          if (!tab) {
+            return;
+          }
+          startTransition(() => {
+            setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
+          });
+        }}
+        onResolveConflictSide={(filePath, side) => {
+          void resolveConflictSide(filePath, side);
+        }}
+        onOpenConflictResolver={(filePath) => {
+          void openConflictResolver(filePath);
+        }}
+        onStageFile={(filePath) => {
+          void runRepoMutation("stage_file_change", { filePath }, `Staged ${filePath}`);
+        }}
+        onUnstageFile={(filePath) => {
+          void runRepoMutation("unstage_file_change", { filePath }, `Unstaged ${filePath}`);
+        }}
+      />
 
-      {isNewTabActive ? (
-        <NewTabHub
-          profile={activeProfile}
-          recentRepos={state.recent_repos}
-          search={newTabSearch}
-          onSearchChange={setNewTabSearch}
-          onOpenRepo={() => {
-            void openRepository();
-          }}
-          onCloneRepo={() => setShowCloneModal(true)}
-          onCreateRepo={() => setShowCreateModal(true)}
-          onOpenRecent={(repoPath) => {
-            void openRepoPath(repoPath, "Opened recent repository");
-          }}
-        />
-      ) : (
-      <main className="workspace">
-        <aside className="sidebar leftPane">
-          <RepoSidebar
-            activeTab={activeTab}
-            activeSnapshot={activeSnapshot}
-            filter={sidebarFilter}
-            onFilterChange={setSidebarFilter}
-            onCheckoutBranch={(branchName) => {
-              void runRepoMutation(
-                "checkout_branch",
-                { branchName },
-                `Checked out ${branchName}`,
-              );
-            }}
-          />
-        </aside>
-
-        <section className="centerPane">
-          <div className="panelHeader">
-            <h2>Commit Graph</h2>
-            <div className="headerTools">
-              <span>{filteredHistory.length} visible</span>
-            </div>
-          </div>
-
-          <div className="historyTableHeader">
-            <span>Graph</span>
-            <span>Commit</span>
-            <span>Author</span>
-            <span>Date</span>
-          </div>
-
-          <div className="historyTable">
-            {activeTab == null ? (
-              <div className="heroState">
-                <div className="heroOrb" />
-                <div>
-                  <h1>HydraGit desktop</h1>
-                  <p>
-                    Native Rust backend, modern web UI, profile-scoped workspaces, and a Git-first
-                    three-pane flow built for daily repository work.
-                  </p>
-                </div>
-              </div>
-            ) : loadingSnapshot === activeTab.id ? (
-              <div className="emptyPanel">
-                <h3>Refreshing repository</h3>
-                <p>Loading history, branches, and working tree state.</p>
-              </div>
-            ) : (
-              filteredHistory.map((entry) => (
-                <article key={`${entry.hash}-${entry.subject}`} className="historyRow">
-                  <code className="graphLane">{entry.graph || "*"}</code>
-                  <div className="historyCommit">
-                    <strong>
-                      {entry.hash} {entry.subject}
-                    </strong>
-                    {entry.decorations ? <span>{entry.decorations}</span> : null}
-                  </div>
-                  <span>{entry.author}</span>
-                  <span>{entry.date}</span>
-                </article>
-              ))
-            )}
-          </div>
-        </section>
-
-        <aside className="sidebar rightPane">
-          <div className="panelHeader">
-            <h2>Changes</h2>
-            <span>
-              {(activeSnapshot?.conflicted.length ?? 0) +
-                (activeSnapshot?.unstaged.length ?? 0) +
-                (activeSnapshot?.staged.length ?? 0)}{" "}
-              files
-            </span>
-          </div>
-
-          <ConflictPanel
-            conflicted={activeSnapshot?.conflicted ?? []}
-            loadingConflictPath={loadingConflictPath}
-            onResolveSide={(filePath, side) => {
-              void resolveConflictSide(filePath, side);
-            }}
-            onMerge={(filePath) => {
-              void openConflictResolver(filePath);
-            }}
-          />
-
-          <div className="panelSection">
-            <div className="sectionTitle">Unstaged</div>
-            <div className="changeList">
-              {(activeSnapshot?.unstaged ?? []).map((change) => (
-                <div key={`unstaged-${change.path}`} className="changeRow">
-                  <div>
-                    <strong>{change.path}</strong>
-                    <span>{change.status}</span>
-                  </div>
-                  <button
-                    className="secondaryButton"
-                    onClick={() => void runRepoMutation("stage_file_change", { filePath: change.path }, `Staged ${change.path}`)}
-                  >
-                    Stage
-                  </button>
-                </div>
-              ))}
-              {(activeSnapshot?.unstaged.length ?? 0) === 0 ? (
-                <div className="emptyList">No unstaged changes</div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="panelSection">
-            <div className="sectionTitle">Staged</div>
-            <div className="changeList">
-              {(activeSnapshot?.staged ?? []).map((change) => (
-                <div key={`staged-${change.path}`} className="changeRow">
-                  <div>
-                    <strong>{change.path}</strong>
-                    <span>{change.status}</span>
-                  </div>
-                  <button
-                    className="secondaryButton"
-                    onClick={() => void runRepoMutation("unstage_file_change", { filePath: change.path }, `Unstaged ${change.path}`)}
-                  >
-                    Unstage
-                  </button>
-                </div>
-              ))}
-              {(activeSnapshot?.staged.length ?? 0) === 0 ? (
-                <div className="emptyList">No staged changes</div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="panelSection">
-            <div className="sectionTitle">Commit</div>
-            <input
-              value={activeTab ? commitMessage[activeTab.id] ?? "" : ""}
-              onChange={(event) => {
-                const tab = activeTab;
-                if (!tab) {
-                  return;
-                }
-                const value = event.target.value;
-                startTransition(() => {
-                  setCommitMessage((current) => ({ ...current, [tab.id]: value }));
-                });
-              }}
-              placeholder="Commit summary"
-            />
-            <textarea
-              value={activeTab ? commitDescription[activeTab.id] ?? "" : ""}
-              onChange={(event) => {
-                const tab = activeTab;
-                if (!tab) {
-                  return;
-                }
-                const value = event.target.value;
-                startTransition(() => {
-                  setCommitDescription((current) => ({ ...current, [tab.id]: value }));
-                });
-              }}
-              placeholder="Description"
-              rows={5}
-            />
-            <button
-              className="primaryButton commitButton"
-              disabled={!activeTab || !activeSnapshot || activeSnapshot.staged.length === 0}
-              onClick={() => void commitChanges()}
-            >
-              Commit Staged Changes
-            </button>
-          </div>
-        </aside>
-      </main>
-      )}
-
-      <footer className="statusBar">{status}</footer>
+      <footer className="statusBar">
+        <span className="statusBarPath" title={activeTab?.path ?? ""}>
+          {activeTab?.path ?? ""}
+        </span>
+        <span className="statusBarMessage">{status}</span>
+      </footer>
 
       {showSettingsModal ? (
         <SettingsModal
@@ -1048,9 +1102,11 @@ function App() {
           savingProfiles={savingProfiles}
           savingSsh={savingSsh}
           savingIntegrations={savingIntegrations}
-          loadingPreview={loadingGitKrakenPreview}
-          applyingImport={applyingGitKrakenImport}
-          preview={gitKrakenPreview}
+          loadingImportSourceKey={loadingImportSourceKey}
+          applyingImports={applyingImports}
+          importSources={importSources}
+          importPreviews={importPreviews}
+          importPreviewErrors={importPreviewErrors}
           onClose={() => setShowSettingsModal(false)}
           onSavePreferences={(preferences) => {
             void savePreferences(preferences);
@@ -1079,250 +1135,69 @@ function App() {
           onDisconnectIntegration={(profileId, provider) => {
             void disconnectIntegration(profileId, provider);
           }}
-          onLoadPreview={() => {
-            void loadGitKrakenPreview();
+          onLoadPreview={(sourceKey) => {
+            void loadImportPreview(sourceKey);
           }}
-          onApplyImport={(profiles) => {
-            void applyGitKrakenImport(profiles);
+          onApplyImports={(imports) => {
+            void applyImports(imports);
           }}
         />
       ) : null}
 
-      {showProfileModal ? (
-        <div className="modalBackdrop" onClick={() => setShowProfileModal(false)}>
-          <div className="modalCard" onClick={(event) => event.stopPropagation()}>
-            <h3>Create profile</h3>
-            <p>Profiles isolate Git identity, SSH behavior, and their own repository tab sessions.</p>
-            <div className="fieldGrid">
-              <label>
-                <span>Profile name</span>
-                <input
-                  value={profileForm.name}
-                  onChange={(event) =>
-                    setProfileForm((current) => ({ ...current, name: event.target.value }))
-                  }
-                />
-              </label>
-              <label>
-                <span>Provider</span>
-                <select
-                  value={profileForm.host}
-                  onChange={(event) =>
-                    setProfileForm((current) => ({
-                      ...current,
-                      host: event.target.value as GitHost,
-                    }))
-                  }
-                >
-                  {Object.entries(hostLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {(profileForm.host === "SelfHostedGitLab" || profileForm.host === "GenericGit") ? (
-                <label className="fieldSpan">
-                  <span>Host domain</span>
-                  <input
-                    value={profileForm.host_domain}
-                    onChange={(event) =>
-                      setProfileForm((current) => ({
-                        ...current,
-                        host_domain: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-              ) : null}
-              <label>
-                <span>Author name</span>
-                <input
-                  value={profileForm.author_name}
-                  onChange={(event) =>
-                    setProfileForm((current) => ({
-                      ...current,
-                      author_name: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label>
-                <span>Author email</span>
-                <input
-                  value={profileForm.author_email}
-                  onChange={(event) =>
-                    setProfileForm((current) => ({
-                      ...current,
-                      author_email: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label className="fieldSpan">
-                <span>SSH command override</span>
-                <input
-                  value={profileForm.ssh_command}
-                  onChange={(event) =>
-                    setProfileForm((current) => ({
-                      ...current,
-                      ssh_command: event.target.value,
-                    }))
-                  }
-                  placeholder="ssh -i ~/.ssh/work_ed25519"
-                />
-              </label>
-            </div>
-            <div className="modalActions">
-              <button className="secondaryButton" onClick={() => setShowProfileModal(false)}>
-                Cancel
-              </button>
-              <button className="primaryButton" disabled={savingProfiles} onClick={() => void createProfile(profileForm)}>
-                Create Profile
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {showCloneModal ? (
-        <div className="modalBackdrop" onClick={() => setShowCloneModal(false)}>
-          <div className="modalCard" onClick={(event) => event.stopPropagation()}>
-            <h3>Clone repository</h3>
-            <p>Clone directly into the active profile and open the new repo as a tab.</p>
-            <div className="fieldGrid">
-              <label className="fieldSpan">
-                <span>Remote URL</span>
-                <input
-                  value={cloneUrl}
-                  onChange={(event) => {
-                    const nextUrl = event.target.value;
-                    setCloneUrl(nextUrl);
-                    if (!cloneFolderName.trim()) {
-                      setCloneFolderName(suggestRepoName(nextUrl));
-                    }
-                  }}
-                  placeholder="git@github.com:org/repo.git"
-                />
-              </label>
-              <label className="fieldSpan">
-                <span>Destination parent folder</span>
-                <div className="inlineField">
-                  <input value={cloneParent} onChange={(event) => setCloneParent(event.target.value)} />
-                  <button className="secondaryButton" onClick={() => void chooseCloneParent()}>
-                    Choose
-                  </button>
-                </div>
-              </label>
-              <label className="fieldSpan">
-                <span>Repository folder name</span>
-                <input
-                  value={cloneFolderName}
-                  onChange={(event) => setCloneFolderName(event.target.value)}
-                />
-              </label>
-            </div>
-            <div className="modalActions">
-              <button className="secondaryButton" onClick={() => setShowCloneModal(false)}>
-                Cancel
-              </button>
-              <button className="primaryButton" onClick={() => void cloneRepository()}>
-                Clone Into Profile
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {showCreateModal ? (
-        <div className="modalBackdrop" onClick={() => setShowCreateModal(false)}>
-          <div className="modalCard" onClick={(event) => event.stopPropagation()}>
-            <h3>Create repository</h3>
-            <p>Create a fresh Git repository and open it as a new tab in the active profile.</p>
-            <div className="fieldGrid">
-              <label className="fieldSpan">
-                <span>Destination parent folder</span>
-                <div className="inlineField">
-                  <input value={createParent} onChange={(event) => setCreateParent(event.target.value)} />
-                  <button className="secondaryButton" onClick={() => void chooseCreateParent()}>
-                    Choose
-                  </button>
-                </div>
-              </label>
-              <label className="fieldSpan">
-                <span>Repository folder name</span>
-                <input
-                  value={createFolderName}
-                  onChange={(event) => setCreateFolderName(event.target.value)}
-                  placeholder="my-new-repo"
-                />
-              </label>
-            </div>
-            <div className="modalActions">
-              <button className="secondaryButton" onClick={() => setShowCreateModal(false)}>
-                Cancel
-              </button>
-              <button className="primaryButton" onClick={() => void createRepository()}>
-                Create Repository
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {activeConflict ? (
-        <MergeResolverModal
-          conflict={activeConflict}
-          onClose={() => setActiveConflict(null)}
-          onSaveDraft={() => {
-            void saveConflictResolution(false);
-          }}
-          onMarkResolved={() => {
-            void saveConflictResolution(true);
-          }}
-          onApplyChoice={applyConflictChoice}
-          onUpdateResult={updateConflictResult}
-        />
-      ) : null}
-
-      {showAboutModal ? (
-        <div className="modalBackdrop" onClick={() => setShowAboutModal(false)}>
-          <div className="aboutCard" onClick={(event) => event.stopPropagation()}>
-            <button className="aboutClose" onClick={() => setShowAboutModal(false)}>
-              <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" /></svg>
-            </button>
-            <div className="aboutLogoWrap">
-              <div className="aboutLogoGlow" />
-              <img src="/logo.png" alt="HydraGit" className="aboutLogo" />
-            </div>
-            <h2 className="aboutTitle">HydraGit</h2>
-            <p className="aboutTagline">Multi-profile native Git workstation</p>
-            <div className="aboutVersion">v0.1.0</div>
-            <div className="aboutDivider" />
-            <div className="aboutMeta">
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">Author</span>
-                <span className="aboutMetaValue">Victor Xirau Guardans</span>
-              </div>
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">Organization</span>
-                <span className="aboutMetaValue">Project K</span>
-              </div>
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">Built with</span>
-                <span className="aboutMetaValue">Tauri + React + Rust</span>
-              </div>
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">License</span>
-                <span className="aboutMetaValue">Proprietary</span>
-              </div>
-            </div>
-            <div className="aboutFooter">
-              <span>&copy; {new Date().getFullYear()} Project K. All rights reserved.</span>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <AppOverlays
+        showProfileModal={showProfileModal}
+        showCloneModal={showCloneModal}
+        showCreateModal={showCreateModal}
+        showAboutModal={showAboutModal}
+        profileForm={profileForm}
+        cloneUrl={cloneUrl}
+        cloneParent={cloneParent}
+        cloneFolderName={cloneFolderName}
+        createParent={createParent}
+        createFolderName={createFolderName}
+        savingProfiles={savingProfiles}
+        repoLoadingOverlay={repoLoadingOverlay}
+        activeConflict={activeConflict}
+        onCloseProfileModal={() => setShowProfileModal(false)}
+        onCloseCloneModal={() => setShowCloneModal(false)}
+        onCloseCreateModal={() => setShowCreateModal(false)}
+        onCloseAboutModal={() => setShowAboutModal(false)}
+        onProfileFormChange={setProfileForm}
+        onCloneUrlChange={(nextUrl) => {
+          setCloneUrl(nextUrl);
+          if (!cloneFolderName.trim()) {
+            setCloneFolderName(suggestRepoName(nextUrl));
+          }
+        }}
+        onCloneParentChange={setCloneParent}
+        onCloneFolderNameChange={setCloneFolderName}
+        onCreateParentChange={setCreateParent}
+        onCreateFolderNameChange={setCreateFolderName}
+        onChooseCloneParent={() => {
+          void chooseCloneParent();
+        }}
+        onChooseCreateParent={() => {
+          void chooseCreateParent();
+        }}
+        onCreateProfile={() => {
+          void createProfile(profileForm);
+        }}
+        onCloneRepository={() => {
+          void cloneRepository();
+        }}
+        onCreateRepository={() => {
+          void createRepository();
+        }}
+        onCloseConflict={() => setActiveConflict(null)}
+        onSaveConflictDraft={() => {
+          void saveConflictResolution(false);
+        }}
+        onMarkConflictResolved={() => {
+          void saveConflictResolution(true);
+        }}
+        onApplyConflictChoice={applyConflictChoice}
+        onUpdateConflictResult={updateConflictResult}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { ConflictFile } from "../types";
+import type { ConflictFile } from "../../types";
 
 interface MergeResolverModalProps {
   conflict: ConflictFile;

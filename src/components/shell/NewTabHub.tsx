@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
-import type { Profile, RecentRepo } from "../types";
+import type { Profile, RecentRepo } from "../../types";
 
 interface NewTabHubProps {
   profile: Profile | null;

@@ -1,4 +1,4 @@
-import type { RepoTab } from "../types";
+import type { RepoTab } from "../../types";
 
 interface RepoTabBarProps {
   tabs: RepoTab[];
@@ -22,11 +22,19 @@ export function RepoTabBar({
       <div className="repoTabs">
         {tabs.map((tab) => (
           <div key={tab.id} className={`repoTab ${tab.id === activeTabId && !newTabActive ? "isActive" : ""}`}>
-            <button className="repoTabButton" onClick={() => onSelectTab(tab.id)}>
+            <button
+              className="repoTabButton"
+              onClick={() => onSelectTab(tab.id)}
+              title={tab.path}
+            >
               <span>{tab.name}</span>
-              <small>{tab.path}</small>
             </button>
-            <button className="repoTabClose" onClick={() => onCloseTab(tab.id)}>
+            <button
+              className="repoTabClose"
+              onClick={() => onCloseTab(tab.id)}
+              title={`Close ${tab.name}`}
+              aria-label={`Close ${tab.name}`}
+            >
               x
             </button>
           </div>

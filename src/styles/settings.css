@@ -1,0 +1,499 @@
+.settingsModal {
+  width: min(88rem, calc(100vw - 1.25rem));
+  height: min(52rem, calc(100dvh - 1.25rem));
+  max-height: calc(100dvh - 1.25rem);
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(14rem, 16.5rem) minmax(0, 1fr);
+  background: rgba(8, 11, 10, 0.97);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  animation: modalIn 180ms ease;
+}
+
+.settingsSidebar,
+.settingsContent,
+.settingsSummary,
+.importProfileCard {
+  min-height: 0;
+}
+
+.settingsSidebar {
+  display: grid;
+  align-content: start;
+  gap: 0.85rem;
+  padding: 1rem;
+  overflow: auto;
+  border-right: 1px solid var(--panel-border);
+  background:
+    linear-gradient(180deg, rgba(101, 244, 173, 0.08), transparent 22%),
+    rgba(10, 14, 13, 0.98);
+}
+
+.settingsSidebar h2,
+.settingsHeader h3,
+.settingsEmptyState h4 {
+  margin: 0.2rem 0 0;
+}
+
+.settingsSidebar p,
+.settingsHeader p,
+.settingsEmptyState p,
+.settingsSidebarNote span,
+.importRepoRow span {
+  color: var(--muted);
+}
+
+.settingsNavItem,
+.settingsSidebarNote {
+  display: grid;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.8rem 0.9rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--panel-border);
+  color: var(--text);
+}
+
+.settingsNavItem.isActive {
+  border-color: rgba(101, 244, 173, 0.22);
+  background: rgba(101, 244, 173, 0.08);
+}
+
+.settingsNavLead,
+.settingsRowIdentity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.settingsNavLead > span,
+.settingsRowIdentity strong,
+.settingsRowIdentity .settingsRowMetaText {
+  display: block;
+}
+
+.settingsGlyph,
+.settingsProviderBadge {
+  display: grid;
+  place-items: center;
+  width: 1.95rem;
+  height: 1.95rem;
+  border-radius: 0.6rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.settingsGlyph svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.settingsProviderBadge {
+  font-family: "Space Mono", monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.settingsRowMetaText {
+  margin-top: 0.15rem;
+  color: var(--muted);
+}
+
+.settingsContent {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0.9rem;
+  padding: 1rem;
+  min-height: 0;
+}
+
+.settingsHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.settingsSectionBody {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.2rem;
+}
+
+.settingsEmptyState {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  border-radius: var(--radius-lg);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.02);
+  padding: 1.7rem;
+}
+
+.settingsEmptyState.compact {
+  place-items: start;
+  text-align: left;
+  padding: 0.95rem 1rem;
+}
+
+.settingsToggleList {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.settingsToggleRow,
+.settingsProfileCard {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--panel-border);
+}
+
+.settingsToggleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.9rem 0.95rem;
+  border-radius: var(--radius-md);
+}
+
+.settingsToggleRow strong,
+.settingsProfileGrid strong {
+  display: block;
+  color: var(--text);
+}
+
+.settingsToggleRow span {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.settingsToggleRow input {
+  width: 1.05rem;
+  height: 1.05rem;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.settingsProfileCard {
+  gap: 1rem;
+}
+
+.settingsProfileGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.settingsProfileGrid > div {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.settingsProfilesLayout {
+  grid-template-columns: minmax(15rem, 21rem) minmax(0, 1fr);
+  align-items: start;
+}
+
+.settingsProfileList {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+}
+
+.settingsProfileRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 0.85rem 0.9rem;
+  border-radius: 14px;
+  text-align: left;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--panel-border);
+}
+
+.settingsProfileRow:hover,
+.settingsProfileRow.isSelected {
+  border-color: rgba(101, 244, 173, 0.22);
+  background: rgba(101, 244, 173, 0.07);
+}
+
+.settingsProfileRowMeta {
+  display: grid;
+  justify-items: end;
+  gap: 0.35rem;
+}
+
+.settingsActiveBadge {
+  padding: 0.26rem 0.52rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-family: "Space Mono", monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.settingsProfileEditorHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.settingsIntegrationsLayout {
+  grid-template-columns: minmax(15rem, 21rem) minmax(0, 1fr);
+  align-items: start;
+}
+
+.settingsIntegrationList {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+}
+
+.settingsIntegrationRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 0.85rem 0.9rem;
+  border-radius: 14px;
+  text-align: left;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--panel-border);
+}
+
+.settingsIntegrationRow:hover,
+.settingsIntegrationRow.isSelected {
+  border-color: rgba(101, 244, 173, 0.22);
+  background: rgba(101, 244, 173, 0.07);
+}
+
+.settingsConnectionBadge {
+  padding: 0.3rem 0.52rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-family: "Space Mono", monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settingsConnectionBadge.isConnected {
+  background: rgba(101, 244, 173, 0.12);
+  color: var(--accent);
+}
+
+.settingsBrowseField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.settingsBrowseField .secondaryButton {
+  padding-inline: 0.9rem;
+  white-space: nowrap;
+}
+
+.settingsSshCommandCard {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.settingsSshCommandCard code {
+  display: block;
+  padding: 0.75rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  color: var(--accent);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.settingsSshCommandCard p,
+.settingsIntegrationMetaCard p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.settingsReview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+  gap: 1rem;
+  min-height: 0;
+}
+
+.settingsReviewList {
+  display: grid;
+  gap: 0.9rem;
+  overflow: auto;
+  padding-right: 0.2rem;
+}
+
+.importSourceSection {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border-radius: var(--radius-xl);
+  background: rgba(9, 14, 12, 0.72);
+  border: 1px solid rgba(101, 244, 173, 0.08);
+}
+
+.importSourceHeader,
+.importSourceIdentity,
+.importSourceSummaryRow,
+.importSourceSummaryIdentity {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.importSourceHeader,
+.importSourceSummaryRow {
+  justify-content: space-between;
+}
+
+.importSourceBadge {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  flex: 0 0 auto;
+}
+
+.importSourceMeta {
+  display: grid;
+  gap: 0.18rem;
+}
+
+.importSourceMeta h4,
+.importSourceMeta p {
+  margin: 0;
+}
+
+.importSourceMeta p {
+  color: var(--muted);
+}
+
+.importSourceProfiles,
+.importSourceSummaryList {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.importSourceSummaryRow {
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.settingsSummary {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  overflow: auto;
+}
+
+.importProfileCard {
+  display: grid;
+  gap: 0.95rem;
+  padding: 0.95rem;
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+}
+
+.importProfileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.importToggle,
+.importRepoRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.importToggle input,
+.importRepoRow input {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+  accent-color: var(--accent);
+}
+
+.importFieldGrid {
+  margin-top: 0;
+}
+
+.importRepoList {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.importRepoRow {
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.importRepoRow strong {
+  display: block;
+}
+
+.importSkippedList {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.importSkippedList code {
+  display: block;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

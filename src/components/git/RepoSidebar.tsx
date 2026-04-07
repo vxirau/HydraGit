@@ -1,21 +1,21 @@
 import type { ReactNode } from "react";
 import { useDeferredValue, useMemo } from "react";
-import type { BranchInfo, RepoSnapshot, RepoTab } from "../types";
+import type { BranchInfo, RepoSnapshot } from "../../types";
 
 interface RepoSidebarProps {
-  activeTab: RepoTab | null;
   activeSnapshot?: RepoSnapshot;
   filter: string;
   onFilterChange: (value: string) => void;
   onCheckoutBranch: (branchName: string) => void;
+  onCollapse: () => void;
 }
 
 export function RepoSidebar({
-  activeTab,
   activeSnapshot,
   filter,
   onFilterChange,
   onCheckoutBranch,
+  onCollapse,
 }: RepoSidebarProps) {
   const deferredFilter = useDeferredValue(filter.trim().toLowerCase());
   const filteredLocalBranches = useMemo(
@@ -30,7 +30,7 @@ export function RepoSidebar({
         refs.add(branch.upstream);
       }
     }
-    return Array.from(refs);
+    return Array.from(refs).sort((left, right) => left.localeCompare(right));
   }, [activeSnapshot?.branches]);
 
   const filteredRemoteRefs = useMemo(() => {
@@ -40,21 +40,18 @@ export function RepoSidebar({
     return remoteRefs.filter((ref) => ref.toLowerCase().includes(deferredFilter));
   }, [deferredFilter, remoteRefs]);
 
-  const visibleSectionCount = [
-    filteredLocalBranches.length > 0,
-    filteredRemoteRefs.length > 0,
-  ].filter(Boolean).length;
-
   return (
     <aside className="repoSidebarShell">
-      <div className="repoSidebarHeader">
-        <span className="repoSidebarLabel">repository</span>
-        <h2>{activeTab?.name ?? "No repository"}</h2>
-      </div>
-
-      <div className="repoSidebarViewing">
-        <span className="repoSidebarViewingIcon">‹</span>
-        <strong>Viewing {visibleSectionCount}</strong>
+      <div className="repoSidebarHeader compact">
+        <button
+          className="repoSidebarCollapseButton"
+          type="button"
+          onClick={onCollapse}
+          title="Collapse sidebar"
+          aria-label="Collapse sidebar"
+        >
+          ←
+        </button>
       </div>
 
       <label className="repoSidebarFilter">
@@ -67,12 +64,7 @@ export function RepoSidebar({
       </label>
 
       <div className="repoSidebarSections">
-        <SidebarSection
-          icon={<LocalIcon />}
-          title="LOCAL"
-          count={filteredLocalBranches.length}
-          defaultOpen
-        >
+        <SidebarSection icon={<LocalIcon />} title="LOCAL" count={filteredLocalBranches.length}>
           <div className="repoSidebarItems">
             {filteredLocalBranches.map((branch) => (
               <button
@@ -93,12 +85,7 @@ export function RepoSidebar({
           </div>
         </SidebarSection>
 
-        <SidebarSection
-          icon={<RemoteIcon />}
-          title="REMOTE"
-          count={filteredRemoteRefs.length}
-          defaultOpen={filteredRemoteRefs.length > 0}
-        >
+        <SidebarSection icon={<RemoteIcon />} title="REMOTE" count={filteredRemoteRefs.length}>
           <div className="repoSidebarItems">
             {filteredRemoteRefs.map((remote) => (
               <div key={remote} className="repoSidebarRemote">
@@ -115,7 +102,7 @@ export function RepoSidebar({
         <SidebarSection icon={<WorktreeIcon />} title="WORKTREES" count={1}>
           <div className="repoSidebarItems">
             <div className="repoSidebarRemote">
-              <strong>{activeTab?.path ?? "Current working tree"}</strong>
+              <strong>Current working tree</strong>
               <span>Primary checkout</span>
             </div>
           </div>
@@ -134,17 +121,15 @@ function SidebarSection({
   icon,
   title,
   count,
-  defaultOpen = false,
   children,
 }: {
   icon: ReactNode;
   title: string;
   count: number;
-  defaultOpen?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <details className="repoSidebarSection" open={defaultOpen}>
+    <details className="repoSidebarSection">
       <summary className="repoSidebarSectionSummary">
         <div className="repoSidebarSectionTitle">
           <span className="repoSidebarChevron">›</span>
