@@ -1,0 +1,22 @@
+[package]
+name = "hydragit"
+version = "0.1.0"
+description = "HydraGit desktop client"
+authors = ["Victor Xirau Guardans"]
+edition = "2021"
+
+[lib]
+name = "hydragit_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1.0.100"
+directories = "6.0.0"
+rusqlite = { version = "0.37.0", features = ["bundled"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-dialog = "2"
