@@ -168,31 +168,35 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
         }
 
         // 3. Determine which hosts each profile handles and build repo buckets
-        let profile_ids: Vec<String> = gk_profiles.keys().cloned().collect();
-        let mut profile_repos_map: HashMap<String, Vec<String>> = HashMap::new();
-        for pid in &profile_ids {
-            profile_repos_map.insert(pid.clone(), Vec::new());
+        //    Sort profiles by id for deterministic iteration order.
+        let mut sorted_profiles: Vec<(&String, &GitKrakenProfile)> =
+            gk_profiles.iter().collect();
+        sorted_profiles.sort_by(|a, b| a.0.cmp(b.0));
+
+        let mut profile_repos_map: HashMap<&str, Vec<String>> = HashMap::new();
+        for (pid, _) in &sorted_profiles {
+            profile_repos_map.insert(pid.as_str(), Vec::new());
         }
 
         for repo in &valid_repos {
             let repo_host = path_index.get(repo).map(|info| info.host);
 
-            // Find the first profile whose services/auth match this repo's host
+            // Find the first profile (in sorted order) whose services/auth match this repo's host
             let mut assigned = false;
             if let Some(host) = repo_host {
-                for (pid, gk_profile) in &gk_profiles {
+                for (pid, gk_profile) in &sorted_profiles {
                     if profile_has_host(gk_profile, host) {
-                        profile_repos_map.get_mut(pid).unwrap().push(repo.clone());
+                        profile_repos_map.get_mut(pid.as_str()).unwrap().push(repo.clone());
                         assigned = true;
                         break;
                     }
                 }
             }
 
-            // Fallback: assign to the first profile if no host match
+            // Fallback: assign to the first profile (sorted) if no host match
             if !assigned {
-                if let Some(first_id) = profile_ids.first() {
-                    profile_repos_map.get_mut(first_id).unwrap().push(repo.clone());
+                if let Some((first_id, _)) = sorted_profiles.first() {
+                    profile_repos_map.get_mut(first_id.as_str()).unwrap().push(repo.clone());
                 }
             }
         }
@@ -202,9 +206,9 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
             recent_seen.insert(repo.clone());
         }
 
-        // 4. Build ImportProfile for each GitKraken profile
-        for (profile_id, gk_profile) in &gk_profiles {
-            let profile_repos = profile_repos_map.remove(profile_id).unwrap_or_default();
+        // 4. Build ImportProfile for each GitKraken profile (in sorted order)
+        for (profile_id, gk_profile) in &sorted_profiles {
+            let profile_repos = profile_repos_map.remove(profile_id.as_str()).unwrap_or_default();
 
             if profile_repos.is_empty() {
                 continue;
@@ -244,7 +248,7 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
             };
 
             profiles.push(ImportProfile {
-                source_ref: profile_id.clone(),
+                source_ref: profile_id.to_string(),
                 name: profile_name,
                 host,
                 host_domain,

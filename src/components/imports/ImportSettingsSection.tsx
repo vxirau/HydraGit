@@ -8,6 +8,14 @@ import type {
   ImportSourceInfo,
 } from "../../types";
 
+const integrationLabels: Record<string, string> = {
+  GitHub: "GitHub",
+  GitLab: "GitLab",
+  GitLabSelfManaged: "GitLab Self-Managed",
+  Bitbucket: "Bitbucket",
+  AzureDevOps: "Azure DevOps",
+};
+
 const hostLabels: Record<GitHost, string> = {
   GitHub: "GitHub",
   GitLab: "GitLab",
@@ -68,6 +76,7 @@ export function ImportSettingsSection({
                 selected: existingRepo?.selected ?? true,
               };
             }),
+            integrations: profile.integrations ?? existing?.integrations ?? [],
           };
         });
       }
@@ -80,6 +89,7 @@ export function ImportSettingsSection({
     let selectedSources = 0;
     let selectedProfiles = 0;
     let selectedRepos = 0;
+    let selectedIntegrations = 0;
 
     for (const source of importSources) {
       const drafts = draftSelections[source.key] ?? [];
@@ -96,12 +106,19 @@ export function ImportSettingsSection({
         }
         return total + profile.repos.filter((repo) => repo.selected).length;
       }, 0);
+      selectedIntegrations += drafts.reduce((total, profile) => {
+        if (!profile.selected) {
+          return total;
+        }
+        return total + (profile.integrations?.length ?? 0);
+      }, 0);
     }
 
     return {
       selectedSources,
       selectedProfiles,
       selectedRepos,
+      selectedIntegrations,
     };
   }, [draftSelections, importSources]);
 
@@ -345,6 +362,9 @@ export function ImportSettingsSection({
             <p>{importSummary.selectedSources} sources selected</p>
             <p>{importSummary.selectedProfiles} profiles selected</p>
             <p>{importSummary.selectedRepos} repositories selected</p>
+            {importSummary.selectedIntegrations > 0 && (
+              <p>{importSummary.selectedIntegrations} integrations detected</p>
+            )}
           </div>
 
           <div className="newTabInfoCard">
@@ -355,6 +375,11 @@ export function ImportSettingsSection({
                 const drafts = draftSelections[source.key] ?? [];
                 if (!preview || preview.profiles.length === 0) return null;
 
+                const totalIntegrations = drafts.reduce(
+                  (sum, p) => sum + (p.integrations?.length ?? 0),
+                  0
+                );
+
                 return (
                   <div key={source.key} className="importSourceDetailedRow">
                     <div className="importSourceDetailedHeader">
@@ -362,6 +387,7 @@ export function ImportSettingsSection({
                       <strong>{source.label}</strong>
                       <span className="importSourceCount">
                         {preview.profiles.length} profiles, {preview.profiles.reduce((sum, p) => sum + p.repo_paths.length, 0)} repos
+                        {totalIntegrations > 0 && `, ${totalIntegrations} integrations`}
                       </span>
                     </div>
                     <div className="importProfilesDetailedList">
@@ -377,13 +403,33 @@ export function ImportSettingsSection({
                               {profile.repos.filter(r => r.selected).length}/{profile.repos.length} repos
                             </span>
                           </div>
-                          {profile.selected && profile.repos.some(r => r.selected) && (
-                            <div className="importRepoDetailedList">
-                              {profile.repos.filter(r => r.selected).map((repo) => (
-                                <code key={repo.path} className="importRepoPath">
-                                  {repoNameFromPath(repo.path)}
-                                </code>
-                              ))}
+                          {profile.selected && (
+                            <div className="importProfileDetails">
+                              {profile.integrations && profile.integrations.length > 0 && (
+                                <div className="importProfileIntegrations">
+                                  <span className="importDetailLabel">Integrations:</span>
+                                  <div className="importIntegrationList">
+                                    {profile.integrations.map(([provider, baseUrl, username], idx) => (
+                                      <span key={idx} className="importIntegrationTag" title={baseUrl || undefined}>
+                                        {integrationLabels[provider] || provider}
+                                        {username && <span className="importIntegrationUser">@{username}</span>}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              {profile.repos.some(r => r.selected) && (
+                                <div className="importRepoDetailedList">
+                                  <span className="importDetailLabel">Repositories:</span>
+                                  <div className="importRepoNameList">
+                                    {profile.repos.filter(r => r.selected).map((repo) => (
+                                      <code key={repo.path} className="importRepoPath" title={repo.path}>
+                                        {repoNameFromPath(repo.path)}
+                                      </code>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
