@@ -22,6 +22,7 @@ interface AppWorkspaceProps {
   onCommitSearchChange: (value: string) => void;
   onRefresh: () => void;
   onFetch: () => void;
+  onPull: () => void;
   onPush: () => void;
   onStageAll: () => void;
   onCheckoutBranch: (branchName: string) => void;
@@ -32,6 +33,9 @@ interface AppWorkspaceProps {
   sidebarFilter: string;
   onSidebarFilterChange: (value: string) => void;
   filteredHistory: RepoSnapshot["history"];
+  canLoadMoreHistory: boolean;
+  loadingMoreHistory: boolean;
+  onLoadMoreHistory: () => void;
   loadingSnapshot: string | null;
   selectedCommitHash: string | null;
   onSelectCommit: (commitHash: string) => void;
@@ -49,7 +53,10 @@ interface AppWorkspaceProps {
   onResolveConflictSide: (filePath: string, side: "ours" | "theirs") => void;
   onOpenConflictResolver: (filePath: string) => void;
   onStageFile: (filePath: string) => void;
+  onStagePaths: (filePaths: string[]) => void;
   onUnstageFile: (filePath: string) => void;
+  onUnstagePaths: (filePaths: string[]) => void;
+  isDetachedHead: boolean;
 }
 
 export function AppWorkspace({
@@ -68,6 +75,7 @@ export function AppWorkspace({
   onCommitSearchChange,
   onRefresh,
   onFetch,
+  onPull,
   onPush,
   onStageAll,
   onCheckoutBranch,
@@ -78,6 +86,9 @@ export function AppWorkspace({
   sidebarFilter,
   onSidebarFilterChange,
   filteredHistory,
+  canLoadMoreHistory,
+  loadingMoreHistory,
+  onLoadMoreHistory,
   loadingSnapshot,
   selectedCommitHash,
   onSelectCommit,
@@ -95,32 +106,39 @@ export function AppWorkspace({
   onResolveConflictSide,
   onOpenConflictResolver,
   onStageFile,
+  onStagePaths,
   onUnstageFile,
+  onUnstagePaths,
+  isDetachedHead,
 }: AppWorkspaceProps) {
   if (isNewTabActive) {
     return (
-      <NewTabHub
-        profile={activeProfile}
-        recentRepos={recentRepos}
-        search={newTabSearch}
-        onSearchChange={onNewTabSearchChange}
-        onOpenRepo={onOpenRepo}
-        onCloneRepo={onOpenCloneRepo}
-        onCreateRepo={onOpenCreateRepo}
-        onOpenRecent={onOpenRecentRepo}
-      />
+      <div className="workspaceShell">
+        <NewTabHub
+          profile={activeProfile}
+          recentRepos={recentRepos}
+          search={newTabSearch}
+          onSearchChange={onNewTabSearchChange}
+          onOpenRepo={onOpenRepo}
+          onCloneRepo={onOpenCloneRepo}
+          onCreateRepo={onOpenCreateRepo}
+          onOpenRecent={onOpenRecentRepo}
+        />
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="workspaceShell">
       {activeTab ? (
         <CommandBar
           activeSnapshot={activeSnapshot}
+          isDetachedHead={isDetachedHead}
           commitSearch={commitSearch}
           onCommitSearchChange={onCommitSearchChange}
           onRefresh={onRefresh}
           onFetch={onFetch}
+          onPull={onPull}
           onPush={onPush}
           onStageAll={onStageAll}
           onCheckoutBranch={onCheckoutBranch}
@@ -156,9 +174,7 @@ export function AppWorkspace({
         <section className="centerPane">
           <div className="panelHeader">
             <h2>Commit Graph</h2>
-            <div className="headerTools">
-              <span>{filteredHistory.length} visible</span>
-            </div>
+            <div className="headerTools" />
           </div>
 
           {activeTab == null ? (
@@ -184,10 +200,14 @@ export function AppWorkspace({
           ) : (
             <CommitGraph
               history={filteredHistory}
+              branches={activeSnapshot?.branches}
               selectedCommitHash={selectedCommitHash}
               onSelectCommit={onSelectCommit}
               onCheckoutCommit={onCheckoutCommit}
               onCreateBranchFromCommit={onCreateBranchFromCommit}
+              canLoadMore={canLoadMoreHistory}
+              loadingMore={loadingMoreHistory}
+              onLoadMore={onLoadMoreHistory}
             />
           )}
         </section>
@@ -217,9 +237,12 @@ export function AppWorkspace({
           onOpenConflictResolver={onOpenConflictResolver}
           onStageAll={onStageAll}
           onStageFile={onStageFile}
+          onStagePaths={onStagePaths}
           onUnstageFile={onUnstageFile}
+          onUnstagePaths={onUnstagePaths}
+          isDetachedHead={isDetachedHead}
         />
       </main>
-    </>
+    </div>
   );
 }

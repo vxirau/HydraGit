@@ -31,6 +31,7 @@ interface SettingsModalProps {
   savingProfiles: boolean;
   savingSsh: boolean;
   savingIntegrations: boolean;
+  resettingData: boolean;
   loadingImportSourceKey: string | null;
   applyingImports: boolean;
   importSources: ImportSourceInfo[];
@@ -48,6 +49,7 @@ interface SettingsModalProps {
   onDisconnectIntegration: (profileId: string, provider: IntegrationProvider) => void;
   onLoadPreview: (sourceKey: string) => void;
   onApplyImports: (imports: ImportRequest[]) => void;
+  onResetAllData: () => void;
 }
 
 const emptyProfileDraft: ProfileInput = {
@@ -75,6 +77,7 @@ export function SettingsModal({
   savingProfiles,
   savingSsh,
   savingIntegrations,
+  resettingData,
   loadingImportSourceKey,
   applyingImports,
   importSources,
@@ -92,6 +95,7 @@ export function SettingsModal({
   onDisconnectIntegration,
   onLoadPreview,
   onApplyImports,
+  onResetAllData,
 }: SettingsModalProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>("general");
   const [draftPreferences, setDraftPreferences] = useState<AppPreferences>(preferences);
@@ -181,9 +185,11 @@ export function SettingsModal({
             <GeneralSettingsSection
               draftPreferences={draftPreferences}
               savingPreferences={savingPreferences}
+              resettingData={resettingData}
               onClose={onClose}
               onPreferencesChange={setDraftPreferences}
               onSavePreferences={onSavePreferences}
+              onResetAllData={onResetAllData}
             />
           ) : null}
 

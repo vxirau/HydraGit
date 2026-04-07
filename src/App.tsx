@@ -58,15 +58,38 @@ const emptyState: PersistedState = {
 };
 
 const statusFallback = "HydraGit ready";
+const INITIAL_HISTORY_LIMIT = 120;
+const HISTORY_LIMIT_INCREMENT = 120;
 
 interface RepoLoadingOverlayState {
   title: string;
   detail: string;
 }
 
+function isDetachedHead(snapshot?: RepoSnapshot) {
+  if (!snapshot) {
+    return false;
+  }
+
+  const headBranch = snapshot.head_branch.trim().toLowerCase();
+  if (snapshot.branches.some((branch) => branch.head)) {
+    return false;
+  }
+
+  return (
+    headBranch === "head" ||
+    headBranch.includes("detached") ||
+    headBranch.includes("no branch") ||
+    headBranch.startsWith("(") ||
+    headBranch === ""
+  );
+}
+
 function App() {
   const [state, setState] = useState<PersistedState>(emptyState);
   const [repoSnapshots, setRepoSnapshots] = useState<Record<string, RepoSnapshot>>({});
+  const [historyLimitByTab, setHistoryLimitByTab] = useState<Record<string, number>>({});
+  const [loadingMoreHistoryTabId, setLoadingMoreHistoryTabId] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState<Record<string, string>>({});
   const [commitDescription, setCommitDescription] = useState<Record<string, string>>({});
   const [commitSearch, setCommitSearch] = useState("");
@@ -96,6 +119,7 @@ function App() {
   const [savingProfiles, setSavingProfiles] = useState(false);
   const [savingSsh, setSavingSsh] = useState(false);
   const [savingIntegrations, setSavingIntegrations] = useState(false);
+  const [resettingData, setResettingData] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [selectedHistoryCommit, setSelectedHistoryCommit] = useState<Record<string, string | null>>({});
@@ -128,6 +152,14 @@ function App() {
 
   const activeSnapshot = activeTab ? repoSnapshots[activeTab.id] : undefined;
   const isNewTabActive = showNewTabHub || activeTab == null;
+  const detachedHead = isDetachedHead(activeSnapshot);
+  const activeHistoryLimit = activeTab ? historyLimitByTab[activeTab.id] ?? INITIAL_HISTORY_LIMIT : INITIAL_HISTORY_LIMIT;
+  const canLoadMoreHistory =
+    !deferredCommitSearch &&
+    !!activeTab &&
+    !!activeSnapshot &&
+    activeSnapshot.history.length >= activeHistoryLimit;
+  const loadingMoreHistory = activeTab != null && loadingMoreHistoryTabId === activeTab.id;
 
   const filteredHistory = useMemo(() => {
     const history = activeSnapshot?.history ?? [];
@@ -276,7 +308,7 @@ function App() {
   async function refreshSnapshot(
     profile: Profile,
     tab: RepoTab,
-    options?: { overlayTitle?: string; overlayDetail?: string },
+    options?: { overlayTitle?: string; overlayDetail?: string; commitLimit?: number; silent?: boolean },
   ) {
     try {
       if (options?.overlayTitle && options.overlayDetail) {
@@ -289,6 +321,7 @@ function App() {
       const snapshot = await invoke<RepoSnapshot>("load_repo_snapshot", {
         profileId: profile.id,
         repoPath: tab.path,
+        commitLimit: options?.commitLimit ?? historyLimitByTab[tab.id] ?? INITIAL_HISTORY_LIMIT,
       });
       startTransition(() => {
         setRepoSnapshots((current) => ({
@@ -296,7 +329,9 @@ function App() {
           [tab.id]: snapshot,
         }));
       });
-      setStatus(`Refreshed ${tab.name}`);
+      if (!options?.silent) {
+        setStatus(`Refreshed ${tab.name}`);
+      }
     } catch (error) {
       setStatus(renderError(`Failed to refresh ${tab.name}`, error));
     } finally {
@@ -687,6 +722,53 @@ function App() {
     }
   }
 
+  async function resetAllData() {
+    try {
+      setResettingData(true);
+      const nextState = await invoke<PersistedState>("reset_all_data");
+      startTransition(() => {
+        setState(nextState);
+        setRepoSnapshots({});
+        setHistoryLimitByTab({});
+        setCommitMessage({});
+        setCommitDescription({});
+        setSelectedHistoryCommit({});
+        setCommitDetails({});
+      });
+      setShowSettingsModal(false);
+      setStatus("Reset all HydraGit data");
+    } catch (error) {
+      setStatus(renderError("Failed to reset HydraGit data", error));
+    } finally {
+      setResettingData(false);
+    }
+  }
+
+  async function loadMoreHistory() {
+    const profile = activeProfile;
+    const tab = activeTab;
+    if (!profile || !tab || loadingMoreHistoryTabId === tab.id) {
+      return;
+    }
+
+    const nextLimit = (historyLimitByTab[tab.id] ?? INITIAL_HISTORY_LIMIT) + HISTORY_LIMIT_INCREMENT;
+    try {
+      setLoadingMoreHistoryTabId(tab.id);
+      setHistoryLimitByTab((current) => ({ ...current, [tab.id]: nextLimit }));
+      await refreshSnapshot(profile, tab, {
+        commitLimit: nextLimit,
+        silent: true,
+      });
+    } catch {
+      setHistoryLimitByTab((current) => ({
+        ...current,
+        [tab.id]: Math.max(INITIAL_HISTORY_LIMIT, nextLimit - HISTORY_LIMIT_INCREMENT),
+      }));
+    } finally {
+      setLoadingMoreHistoryTabId((current) => (current === tab.id ? null : current));
+    }
+  }
+
   async function createRepository() {
     const profile = activeProfile;
     if (!profile) {
@@ -798,9 +880,54 @@ function App() {
     }
   }
 
+  async function runRepoBatchMutation(
+    command: string,
+    filePaths: string[],
+    successLabel: string,
+  ) {
+    const profile = activeProfile;
+    const tab = activeTab;
+    if (!profile || !tab) {
+      return;
+    }
+
+    const uniquePaths = Array.from(
+      new Set(filePaths.map((path) => path.trim()).filter(Boolean)),
+    );
+    if (uniquePaths.length === 0) {
+      return;
+    }
+
+    try {
+      let snapshot: RepoSnapshot | null = null;
+      for (const filePath of uniquePaths) {
+        snapshot = await invoke<RepoSnapshot>(command, {
+          profileId: profile.id,
+          repoPath: tab.path,
+          filePath,
+        });
+      }
+      if (snapshot) {
+        startTransition(() => {
+          setRepoSnapshots((current) => ({
+            ...current,
+            [tab.id]: snapshot,
+          }));
+        });
+      }
+      setStatus(successLabel);
+    } catch (error) {
+      setStatus(renderError("Git operation failed", error));
+    }
+  }
+
   async function commitChanges() {
     const tab = activeTab;
     if (!tab) {
+      return;
+    }
+    if (detachedHead) {
+      setStatus("Commit is disabled while HEAD is detached. Checkout or create a branch first.");
       return;
     }
     const summary = (commitMessage[tab.id] ?? "").trim();
@@ -834,7 +961,11 @@ function App() {
   }
 
   async function checkoutCommit(commitHash: string) {
-    await runRepoMutation("checkout_commit", { commitHash }, `Checked out ${commitHash}`);
+    await runRepoMutation(
+      "checkout_commit",
+      { commitHash },
+      `Checked out ${commitHash} in detached HEAD. Create a branch here before committing.`,
+    );
   }
 
   async function createBranchFromCommit(commitHash: string) {
@@ -1013,7 +1144,18 @@ function App() {
         onFetch={() => {
           void runRepoMutation("fetch_repo", {}, "Fetched remotes");
         }}
+        onPull={() => {
+          if (detachedHead) {
+            setStatus("Pull is disabled while HEAD is detached. Checkout or create a branch first.");
+            return;
+          }
+          void runRepoMutation("pull_repo", {}, "Pulled upstream changes");
+        }}
         onPush={() => {
+          if (detachedHead) {
+            setStatus("Push is disabled while HEAD is detached. Checkout or create a branch first.");
+            return;
+          }
           void runRepoMutation("push_repo", {}, "Pushed branch");
         }}
         onStageAll={() => {
@@ -1031,6 +1173,11 @@ function App() {
         sidebarFilter={sidebarFilter}
         onSidebarFilterChange={setSidebarFilter}
         filteredHistory={filteredHistory}
+        canLoadMoreHistory={canLoadMoreHistory}
+        loadingMoreHistory={loadingMoreHistory}
+        onLoadMoreHistory={() => {
+          void loadMoreHistory();
+        }}
         loadingSnapshot={loadingSnapshot}
         selectedCommitHash={selectedCommitHash}
         onSelectCommit={(commitHash) => {
@@ -1082,9 +1229,24 @@ function App() {
         onStageFile={(filePath) => {
           void runRepoMutation("stage_file_change", { filePath }, `Staged ${filePath}`);
         }}
+        onStagePaths={(filePaths) => {
+          void runRepoBatchMutation(
+            "stage_file_change",
+            filePaths,
+            `Staged ${filePaths.length} ${filePaths.length === 1 ? "path" : "paths"}`,
+          );
+        }}
         onUnstageFile={(filePath) => {
           void runRepoMutation("unstage_file_change", { filePath }, `Unstaged ${filePath}`);
         }}
+        onUnstagePaths={(filePaths) => {
+          void runRepoBatchMutation(
+            "unstage_file_change",
+            filePaths,
+            `Unstaged ${filePaths.length} ${filePaths.length === 1 ? "path" : "paths"}`,
+          );
+        }}
+        isDetachedHead={detachedHead}
       />
 
       <footer className="statusBar">
@@ -1103,6 +1265,7 @@ function App() {
           savingProfiles={savingProfiles}
           savingSsh={savingSsh}
           savingIntegrations={savingIntegrations}
+          resettingData={resettingData}
           loadingImportSourceKey={loadingImportSourceKey}
           applyingImports={applyingImports}
           importSources={importSources}
@@ -1141,6 +1304,9 @@ function App() {
           }}
           onApplyImports={(imports) => {
             void applyImports(imports);
+          }}
+          onResetAllData={() => {
+            void resetAllData();
           }}
         />
       ) : null}

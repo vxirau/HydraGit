@@ -1,20 +1,27 @@
+import { useState } from "react";
 import type { AppPreferences } from "../../types";
 
 interface GeneralSettingsSectionProps {
   draftPreferences: AppPreferences;
   savingPreferences: boolean;
+  resettingData: boolean;
   onClose: () => void;
   onPreferencesChange: (preferences: AppPreferences) => void;
   onSavePreferences: (preferences: AppPreferences) => void;
+  onResetAllData: () => void;
 }
 
 export function GeneralSettingsSection({
   draftPreferences,
   savingPreferences,
+  resettingData,
   onClose,
   onPreferencesChange,
   onSavePreferences,
+  onResetAllData,
 }: GeneralSettingsSectionProps) {
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
   return (
     <>
       <div className="settingsHeader">
@@ -127,6 +134,46 @@ export function GeneralSettingsSection({
               }
             />
           </label>
+        </div>
+
+        <div className="settingsDangerZone">
+          <h4>Danger Zone</h4>
+          <div className="settingsDangerRow">
+            <div>
+              <strong>Reset HydraGit</strong>
+              <span>Removes all HydraGit settings, profiles, and tab history. Your repositories, files, and git history are never touched.</span>
+            </div>
+            {!showDeleteConfirm ? (
+              <button
+                className="dangerButton"
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                disabled={resettingData}
+              >
+                Reset App Data
+              </button>
+            ) : (
+              <div className="settingsConfirmRow">
+                <span>This only removes HydraGit app data. Continue?</span>
+                <button
+                  className="secondaryButton"
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(false)}
+                  disabled={resettingData}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="dangerButton"
+                  type="button"
+                  onClick={onResetAllData}
+                  disabled={resettingData}
+                >
+                  {resettingData ? "Resetting..." : "Yes, Reset App Data"}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

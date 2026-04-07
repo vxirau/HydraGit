@@ -187,8 +187,7 @@ export function ImportSettingsSection({
 
                 {previewError && !preview ? (
                   <div className="settingsEmptyState compact">
-                    <h4>{source.label} not ready</h4>
-                    <p>{previewError}</p>
+                    <h4>{source.label} not installed</h4>
                   </div>
                 ) : null}
 
@@ -349,17 +348,47 @@ export function ImportSettingsSection({
           </div>
 
           <div className="newTabInfoCard">
-            <h3>Detected Sources</h3>
-            <div className="importSourceSummaryList">
+            <h3>Detected Profiles & Repositories</h3>
+            <div className="importDetailedSummary">
               {importSources.map((source) => {
                 const preview = previews[source.key];
+                const drafts = draftSelections[source.key] ?? [];
+                if (!preview || preview.profiles.length === 0) return null;
+
                 return (
-                  <div key={source.key} className="importSourceSummaryRow">
-                    <div className="importSourceSummaryIdentity">
+                  <div key={source.key} className="importSourceDetailedRow">
+                    <div className="importSourceDetailedHeader">
                       <ImportSourceIcon source={source.key} size={18} />
-                      <span>{source.label}</span>
+                      <strong>{source.label}</strong>
+                      <span className="importSourceCount">
+                        {preview.profiles.length} profiles, {preview.profiles.reduce((sum, p) => sum + p.repo_paths.length, 0)} repos
+                      </span>
                     </div>
-                    <strong>{preview ? `${preview.profiles.length} profiles` : "Not scanned"}</strong>
+                    <div className="importProfilesDetailedList">
+                      {drafts.map((profile) => (
+                        <div key={profile.source_ref} className="importProfileDetailedRow">
+                          <div className="importProfileDetailedHeader">
+                            <span className={`importProfileStatus ${profile.selected ? 'selected' : 'not-selected'}`}>
+                              {profile.selected ? '✓' : '○'}
+                            </span>
+                            <span className="importProfileName">{profile.name}</span>
+                            <span className="importProfileHost">{hostLabels[profile.host]}</span>
+                            <span className="importProfileRepoCount">
+                              {profile.repos.filter(r => r.selected).length}/{profile.repos.length} repos
+                            </span>
+                          </div>
+                          {profile.selected && profile.repos.some(r => r.selected) && (
+                            <div className="importRepoDetailedList">
+                              {profile.repos.filter(r => r.selected).map((repo) => (
+                                <code key={repo.path} className="importRepoPath">
+                                  {repoNameFromPath(repo.path)}
+                                </code>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 );
               })}

@@ -17,7 +17,7 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
         [
             "for-each-ref",
             "--sort=-committerdate",
-            "--format=%(HEAD)%09%(refname:short)%09%(upstream:short)",
+            "--format=%(HEAD)%09%(refname:short)%09%(objectname)%09%(upstream:short)",
             "refs/heads",
         ],
     )?;
@@ -32,7 +32,7 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
             "--all",
             "-n",
             &options.commit_limit.max(50).min(5000).to_string(),
-            "--pretty=format:%x1f%h%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%d",
+            "--pretty=format:%x1f%h%x1f%H%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%d",
         ],
     )?;
 
@@ -166,6 +166,7 @@ fn parse_branches(output: &str) -> Vec<BranchInfo> {
             let mut parts = line.split('\t');
             let head = parts.next()?.trim() == "*";
             let name = parts.next()?.trim().to_owned();
+            let hash = parts.next()?.trim().to_owned();
             let upstream = parts
                 .next()
                 .map(str::trim)
@@ -174,6 +175,7 @@ fn parse_branches(output: &str) -> Vec<BranchInfo> {
 
             Some(BranchInfo {
                 name,
+                hash,
                 upstream,
                 head,
             })
@@ -188,6 +190,14 @@ fn parse_history(output: &str) -> Vec<HistoryEntry> {
             let mut parts = line.split('\x1f');
             let graph = parts.next()?.to_owned();
             let hash = parts.next()?.to_owned();
+            let full_hash = parts.next()?.to_owned();
+            let parents = parts
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .filter(|parent| !parent.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
             let author = parts.next()?.to_owned();
             let author_email = parts.next()?.to_owned();
             let date = parts.next()?.to_owned();
@@ -198,6 +208,8 @@ fn parse_history(output: &str) -> Vec<HistoryEntry> {
             Some(HistoryEntry {
                 graph,
                 hash,
+                full_hash,
+                parents,
                 author,
                 author_email,
                 date,

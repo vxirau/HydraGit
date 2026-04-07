@@ -166,6 +166,10 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
             author_name: infer_git_config_value(&repo_paths, "user.name"),
             author_email: infer_git_config_value(&repo_paths, "user.email"),
             repo_paths,
+            integrations: Vec::new(),
+            ssh_private_key_path: String::new(),
+            ssh_public_key_path: String::new(),
+            use_ssh_agent: false,
         });
     }
 

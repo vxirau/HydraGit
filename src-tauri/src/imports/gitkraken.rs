@@ -1,6 +1,6 @@
 use crate::git::utils::validate_repo;
 use crate::imports::source::{ImportData, ImportProfile, ImportSource};
-use crate::models::GitHost;
+use crate::models::{GitHost, IntegrationProvider};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -34,17 +34,15 @@ struct LocalWorkspacesFile {
     workspaces: HashMap<String, LocalWorkspace>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 struct LocalWorkspace {
-    #[serde(default, rename = "profileId")]
-    profile_id: Option<String>,
     #[serde(default)]
     name: String,
     #[serde(default)]
     repositories: Vec<LocalWorkspaceRepo>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 struct LocalWorkspaceRepo {
     #[serde(rename = "localPath")]
     local_path: String,
@@ -66,6 +64,51 @@ struct RepoHostInfo {
     domain: String,
 }
 
+/// GitKraken profile configuration
+#[derive(Debug, Clone, Default, Deserialize)]
+struct GitKrakenProfile {
+    #[serde(default)]
+    profile_name: String,
+    #[serde(default)]
+    user_name: String,
+    #[serde(default)]
+    user_email: String,
+    #[serde(default)]
+    services: HashMap<String, GitKrakenService>,
+    #[serde(default)]
+    auth: HashMap<String, GitKrakenAuth>,
+    #[serde(default)]
+    ssh: GitKrakenSsh,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct GitKrakenService {
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    base_url: String,
+    #[serde(default)]
+    username: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct GitKrakenAuth {
+    #[serde(default)]
+    base_url: String,
+    #[serde(default)]
+    username: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct GitKrakenSsh {
+    #[serde(default, rename = "privateKeyPath")]
+    private_key_path: String,
+    #[serde(default, rename = "publicKeyPath")]
+    public_key_path: String,
+    #[serde(default, rename = "useSSHAgent")]
+    use_ssh_agent: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
@@ -74,100 +117,161 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
     let workspace_path = home_dir.join(".gk").join("localWorkspaces.json");
     let cloud_path = home_dir.join(".gk").join("cloudWorkspaces.json");
     let mapping_path = home_dir.join(".gk").join("repoMapping.json");
+    let profiles_dir = home_dir.join(".gitkraken").join("profiles");
 
-    // Load local workspaces
-    let local_workspaces = load_workspaces(&workspace_path)?;
-    // Load cloud workspaces (may be empty)
+    // Load workspaces
+    let local_workspaces = load_workspaces(&workspace_path).unwrap_or_default();
     let cloud_workspaces = if cloud_path.exists() {
         load_workspaces(&cloud_path).unwrap_or_default()
     } else {
         HashMap::new()
     };
 
-    // Collect all repo paths that are already in workspaces (to avoid duplicates)
-    let mut workspace_repo_paths: HashSet<String> = HashSet::new();
-    for workspace in local_workspaces.values().chain(cloud_workspaces.values()) {
-        for repo in &workspace.repositories {
-            let normalized = normalize_path(&repo.local_path);
-            if !normalized.is_empty() {
-                workspace_repo_paths.insert(normalized);
-            }
-        }
-    }
+    // Load repo mapping
+    let (path_index, standalone_repos) = load_repo_mapping(&mapping_path, &HashSet::new())?;
 
-    // Load repo mapping for host inference AND standalone repos
-    let (path_index, standalone_repos) = load_repo_mapping(&mapping_path, &workspace_repo_paths)?;
+    // Load GitKraken profiles (NEW: from ~/.gitkraken/profiles/)
+    let gk_profiles = load_gitkraken_profiles(&profiles_dir);
 
     let mut skipped_paths = Vec::new();
-    let mut recent_repos: Vec<String> = Vec::new();
     let mut recent_seen: HashSet<String> = HashSet::new();
     let mut profiles = Vec::new();
 
-    // Group workspaces by profileId
-    let mut workspaces_by_profile: HashMap<String, Vec<(String, LocalWorkspace)>> = HashMap::new();
-    for (ws_key, workspace) in local_workspaces.into_iter().chain(cloud_workspaces.into_iter()) {
-        let profile_id = workspace.profile_id.clone().unwrap_or_else(|| "default".to_string());
-        workspaces_by_profile
-            .entry(profile_id)
-            .or_default()
-            .push((ws_key, workspace));
-    }
+    // Create ImportProfile for each GitKraken profile
+    if !gk_profiles.is_empty() {
+        // 1. Collect all unique repo paths from workspaces + standalone
+        let mut all_repos = Vec::new();
+        let mut repo_seen: HashSet<String> = HashSet::new();
 
-    // Create profiles from profile groups
-    for (profile_id, workspaces) in workspaces_by_profile {
-        let mut all_repo_paths = Vec::new();
-        let mut profile_name_parts = Vec::new();
-
-        for (_workspace_key, workspace) in workspaces {
-            let mut workspace_seen = HashSet::new();
-
-            for repo in workspace.repositories {
+        for workspace in local_workspaces.values().chain(cloud_workspaces.values()) {
+            for repo in &workspace.repositories {
                 let normalized = normalize_path(&repo.local_path);
-                if normalized.is_empty() || !workspace_seen.insert(normalized.clone()) {
-                    continue;
+                if !normalized.is_empty() && repo_seen.insert(normalized.clone()) {
+                    all_repos.push(normalized);
                 }
+            }
+        }
+        for repo_path in &standalone_repos {
+            if repo_seen.insert(repo_path.clone()) {
+                all_repos.push(repo_path.clone());
+            }
+        }
 
-                if validate_repo(&normalized).is_ok() {
-                    if recent_seen.insert(normalized.clone()) {
-                        recent_repos.push(normalized.clone());
+        // 2. Separate valid repos from skipped
+        let mut valid_repos = Vec::new();
+        for repo in all_repos {
+            if validate_repo(&repo).is_ok() {
+                valid_repos.push(repo);
+            } else {
+                skipped_paths.push(repo);
+            }
+        }
+
+        // 3. Determine which hosts each profile handles and build repo buckets
+        let profile_ids: Vec<String> = gk_profiles.keys().cloned().collect();
+        let mut profile_repos_map: HashMap<String, Vec<String>> = HashMap::new();
+        for pid in &profile_ids {
+            profile_repos_map.insert(pid.clone(), Vec::new());
+        }
+
+        for repo in &valid_repos {
+            let repo_host = path_index.get(repo).map(|info| info.host);
+
+            // Find the first profile whose services/auth match this repo's host
+            let mut assigned = false;
+            if let Some(host) = repo_host {
+                for (pid, gk_profile) in &gk_profiles {
+                    if profile_has_host(gk_profile, host) {
+                        profile_repos_map.get_mut(pid).unwrap().push(repo.clone());
+                        assigned = true;
+                        break;
                     }
-                    all_repo_paths.push(normalized);
-                } else {
-                    skipped_paths.push(normalized);
                 }
             }
 
-            let workspace_name = workspace.name.trim();
-            if !workspace_name.is_empty() && !profile_name_parts.contains(&workspace_name.to_string()) {
-                profile_name_parts.push(workspace_name.to_string());
+            // Fallback: assign to the first profile if no host match
+            if !assigned {
+                if let Some(first_id) = profile_ids.first() {
+                    profile_repos_map.get_mut(first_id).unwrap().push(repo.clone());
+                }
             }
         }
 
-        if all_repo_paths.is_empty() {
-            continue;
+        // Mark all valid repos as seen for the standalone collection later
+        for repo in &valid_repos {
+            recent_seen.insert(repo.clone());
         }
 
-        // Build profile name from workspace names or use default
-        let profile_name = if profile_name_parts.is_empty() {
-            "Imported Profile".to_owned()
-        } else {
-            profile_name_parts.join(" / ")
-        };
+        // 4. Build ImportProfile for each GitKraken profile
+        for (profile_id, gk_profile) in &gk_profiles {
+            let profile_repos = profile_repos_map.remove(profile_id).unwrap_or_default();
 
-        let (host, host_domain) = infer_host(&all_repo_paths, &path_index);
+            if profile_repos.is_empty() {
+                continue;
+            }
 
-        profiles.push(ImportProfile {
-            source_ref: profile_id.clone(),
-            name: profile_name,
-            host,
-            host_domain,
-            author_name: infer_git_config_value(&all_repo_paths, "user.name"),
-            author_email: infer_git_config_value(&all_repo_paths, "user.email"),
-            repo_paths: all_repo_paths,
-        });
+            // Extract integrations
+            let integrations = extract_integrations(gk_profile);
+
+            // Determine host from repos
+            let (host, host_domain) = infer_host(&profile_repos, &path_index);
+
+            // Build profile name
+            let profile_name = if !gk_profile.profile_name.is_empty() {
+                gk_profile.profile_name.clone()
+            } else if !host_domain.is_empty() {
+                host_domain.clone()
+            } else {
+                match host {
+                    GitHost::GitHub => "GitHub".to_owned(),
+                    GitHost::GitLab => "GitLab".to_owned(),
+                    GitHost::SelfHostedGitLab => "Self-hosted GitLab".to_owned(),
+                    GitHost::GenericGit => "GitKraken Profile".to_owned(),
+                }
+            };
+
+            // Use GitKraken's user info or infer from repos
+            let author_name = if gk_profile.user_name.is_empty() {
+                infer_git_config_value(&profile_repos, "user.name")
+            } else {
+                gk_profile.user_name.clone()
+            };
+
+            let author_email = if gk_profile.user_email.is_empty() {
+                infer_git_config_value(&profile_repos, "user.email")
+            } else {
+                gk_profile.user_email.clone()
+            };
+
+            profiles.push(ImportProfile {
+                source_ref: profile_id.clone(),
+                name: profile_name,
+                host,
+                host_domain,
+                author_name,
+                author_email,
+                repo_paths: profile_repos,
+                integrations,
+                ssh_private_key_path: gk_profile.ssh.private_key_path.clone(),
+                ssh_public_key_path: gk_profile.ssh.public_key_path.clone(),
+                use_ssh_agent: gk_profile.ssh.use_ssh_agent,
+            });
+        }
     }
 
-    // Add standalone repos from repoMapping that aren't in any workspace
+    // Fallback: if no GitKraken profiles found, group by workspace
+    if profiles.is_empty() {
+        profiles = fallback_workspace_grouping(
+            &local_workspaces,
+            &cloud_workspaces,
+            &path_index,
+            &mut recent_seen,
+            &mut skipped_paths,
+        )?;
+    }
+
+    // Collect remaining standalone repos
+    let mut recent_repos = Vec::new();
     for repo_path in standalone_repos {
         if recent_seen.insert(repo_path.clone()) {
             if validate_repo(&repo_path).is_ok() {
@@ -187,8 +291,190 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
     })
 }
 
+/// Load GitKraken profiles from ~/.gitkraken/profiles/
+fn load_gitkraken_profiles(profiles_dir: &Path) -> HashMap<String, GitKrakenProfile> {
+    let mut profiles = HashMap::new();
+
+    if !profiles_dir.exists() {
+        return profiles;
+    }
+
+    let entries = match fs::read_dir(profiles_dir) {
+        Ok(entries) => entries,
+        Err(_) => return profiles,
+    };
+
+    for entry in entries {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+
+        let profile_id = path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+
+        let profile_file = path.join("profile");
+        if !profile_file.exists() {
+            continue;
+        }
+
+        let content = match fs::read_to_string(&profile_file) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+
+        let profile: GitKrakenProfile = match serde_json::from_str(&content) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+
+        profiles.insert(profile_id, profile);
+    }
+
+    profiles
+}
+
+/// Check whether a GitKraken profile is associated with a given host
+/// by inspecting its `services` and `auth` maps.
+fn profile_has_host(profile: &GitKrakenProfile, host: GitHost) -> bool {
+    let keys: &[&str] = match host {
+        GitHost::GitHub => &["github"],
+        GitHost::GitLab => &["gitlab"],
+        GitHost::SelfHostedGitLab => &["gitlabSelfHosted"],
+        GitHost::GenericGit => return false,
+    };
+    keys.iter().any(|k| profile.services.contains_key(*k) || profile.auth.contains_key(*k))
+}
+
+/// Extract integrations from GitKraken profile
+fn extract_integrations(profile: &GitKrakenProfile) -> Vec<(IntegrationProvider, String, String)> {
+    let mut integrations = Vec::new();
+
+    for (service_key, service) in &profile.services {
+        let provider = match service_key.as_str() {
+            "github" => Some(IntegrationProvider::GitHub),
+            "gitlab" => Some(IntegrationProvider::GitLab),
+            "gitlabSelfHosted" => Some(IntegrationProvider::GitLabSelfManaged),
+            "bitbucket" => Some(IntegrationProvider::Bitbucket),
+            "azureDevOps" => Some(IntegrationProvider::AzureDevOps),
+            _ => None,
+        };
+
+        if let Some(p) = provider {
+            let base_url = if !service.url.is_empty() {
+                service.url.clone()
+            } else if !service.base_url.is_empty() {
+                service.base_url.clone()
+            } else {
+                String::new()
+            };
+            
+            let username = service.username.clone();
+            
+            // Avoid duplicates
+            if !integrations.iter().any(|(ip, _, _)| *ip == p) {
+                integrations.push((p, base_url, username));
+            }
+        }
+    }
+
+    // Also check auth section
+    for (auth_key, auth) in &profile.auth {
+        let provider = match auth_key.as_str() {
+            "github" => Some(IntegrationProvider::GitHub),
+            "gitlab" => Some(IntegrationProvider::GitLab),
+            "gitlabSelfHosted" => Some(IntegrationProvider::GitLabSelfManaged),
+            "bitbucket" => Some(IntegrationProvider::Bitbucket),
+            _ => None,
+        };
+
+        if let Some(p) = provider {
+            let base_url = if !auth.base_url.is_empty() {
+                auth.base_url.clone()
+            } else {
+                String::new()
+            };
+            
+            let username = auth.username.clone();
+            
+            if !integrations.iter().any(|(ip, _, _)| *ip == p) {
+                integrations.push((p, base_url, username));
+            }
+        }
+    }
+
+    integrations
+}
+
+/// Fallback grouping when no GitKraken profiles are found
+fn fallback_workspace_grouping(
+    local_workspaces: &HashMap<String, LocalWorkspace>,
+    cloud_workspaces: &HashMap<String, LocalWorkspace>,
+    path_index: &HashMap<String, RepoHostInfo>,
+    recent_seen: &mut HashSet<String>,
+    skipped_paths: &mut Vec<String>,
+) -> Result<Vec<ImportProfile>> {
+    let mut profiles = Vec::new();
+
+    // Create a profile per workspace instead of grouping by profileId
+    for (ws_key, workspace) in local_workspaces.iter().chain(cloud_workspaces.iter()) {
+        let mut all_repo_paths = Vec::new();
+        let mut workspace_seen = HashSet::new();
+
+        for repo in &workspace.repositories {
+            let normalized = normalize_path(&repo.local_path);
+            if normalized.is_empty() || !workspace_seen.insert(normalized.clone()) {
+                continue;
+            }
+
+            if validate_repo(&normalized).is_ok() {
+                if recent_seen.insert(normalized.clone()) {
+                    all_repo_paths.push(normalized);
+                }
+            } else {
+                skipped_paths.push(normalized);
+            }
+        }
+
+        if all_repo_paths.is_empty() {
+            continue;
+        }
+
+        let profile_name = if workspace.name.trim().is_empty() {
+            format!("Workspace {}", &ws_key[..ws_key.len().min(8)])
+        } else {
+            workspace.name.trim().to_owned()
+        };
+
+        let (host, host_domain) = infer_host(&all_repo_paths, path_index);
+
+        profiles.push(ImportProfile {
+            source_ref: ws_key.clone(),
+            name: profile_name,
+            host,
+            host_domain: host_domain.clone(),
+            author_name: infer_git_config_value(&all_repo_paths, "user.name"),
+            author_email: infer_git_config_value(&all_repo_paths, "user.email"),
+            repo_paths: all_repo_paths,
+            integrations: Vec::new(),
+            ssh_private_key_path: String::new(),
+            ssh_public_key_path: String::new(),
+            use_ssh_agent: false,
+        });
+    }
+
+    Ok(profiles)
+}
+
 // ---------------------------------------------------------------------------
-// Helpers (unchanged logic from the original implementation)
+// Helpers
 // ---------------------------------------------------------------------------
 
 fn load_workspaces(path: &Path) -> Result<HashMap<String, LocalWorkspace>> {
@@ -201,7 +487,7 @@ fn load_workspaces(path: &Path) -> Result<HashMap<String, LocalWorkspace>> {
 
 fn load_repo_mapping(
     mapping_path: &Path,
-    workspace_repos: &HashSet<String>,
+    _workspace_repos: &HashSet<String>,
 ) -> Result<(HashMap<String, RepoHostInfo>, Vec<String>)> {
     if !mapping_path.exists() {
         return Ok((HashMap::new(), Vec::new()));
@@ -223,11 +509,7 @@ fn load_repo_mapping(
                 continue;
             }
             path_index.entry(normalized.clone()).or_insert_with(|| info.clone());
-
-            // If this repo is NOT in any workspace, add to standalone list
-            if !workspace_repos.contains(&normalized) && !standalone_repos.contains(&normalized) {
-                standalone_repos.push(normalized);
-            }
+            standalone_repos.push(normalized);
         }
     }
 

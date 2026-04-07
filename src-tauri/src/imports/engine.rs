@@ -1,4 +1,4 @@
-use crate::models::{default_integrations, GitHost, PersistedState, Profile};
+use crate::models::{default_integrations, GitHost, IntegrationProvider, PersistedState, Profile, ProviderIntegration};
 use crate::state::{normalize_repo_path, AppState, Store};
 use crate::{APP_AUTHOR, APP_ORG};
 use anyhow::Result;
@@ -57,6 +57,18 @@ pub struct ImportSelection {
     pub author_name: String,
     pub author_email: String,
     pub repos: Vec<ImportRepoSelection>,
+    /// Integration providers with their connection info
+    #[serde(default)]
+    pub integrations: Vec<(IntegrationProvider, String, String)>,
+    /// SSH private key path
+    #[serde(default)]
+    pub ssh_private_key_path: String,
+    /// SSH public key path
+    #[serde(default)]
+    pub ssh_public_key_path: String,
+    /// Whether to use SSH agent
+    #[serde(default)]
+    pub use_ssh_agent: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -201,6 +213,22 @@ fn apply_single_import(
             continue;
         }
 
+        // Build integrations list from imported data
+        let mut integrations = default_integrations();
+        for (provider, base_url, username) in &imported.integrations {
+            upsert_integration(
+                &mut integrations,
+                ProviderIntegration {
+                    provider: *provider,
+                    connected: !username.is_empty(),
+                    base_url: base_url.clone(),
+                    account_label: username.clone(),
+                    username: username.clone(),
+                    access_token: String::new(), // Tokens not imported for security
+                },
+            );
+        }
+
         let profile = Profile {
             id: store.persisted.alloc_id("profile"),
             name: imported.name.trim().to_owned(),
@@ -209,12 +237,12 @@ fn apply_single_import(
             host_domain: imported.host_domain.trim().to_owned(),
             author_name: imported.author_name.trim().to_owned(),
             author_email: imported.author_email.trim().to_owned(),
-            use_ssh_agent: false,
-            ssh_private_key_path: String::new(),
-            ssh_public_key_path: String::new(),
+            use_ssh_agent: imported.use_ssh_agent,
+            ssh_private_key_path: imported.ssh_private_key_path.clone(),
+            ssh_public_key_path: imported.ssh_public_key_path.clone(),
             use_git_credential_manager: false,
             ssh_command: String::new(),
-            integrations: default_integrations(),
+            integrations,
             source: Some(format!("{source_key}_import")),
             source_ref: Some(imported.source_ref.clone()),
             tabs: Vec::new(),
@@ -275,4 +303,23 @@ fn archive_import_snapshot(
 
     std::fs::write(&archive_path, serde_json::to_string_pretty(&payload)?)?;
     Ok(())
+}
+
+fn upsert_integration(integrations: &mut Vec<ProviderIntegration>, next: ProviderIntegration) {
+    if let Some(existing) = integrations
+        .iter_mut()
+        .find(|integration| integration.provider == next.provider)
+    {
+        *existing = next;
+        return;
+    }
+
+    integrations.push(next);
+    integrations.sort_by_key(|integration| {
+        use crate::models::ALL_INTEGRATION_PROVIDERS;
+        ALL_INTEGRATION_PROVIDERS
+            .iter()
+            .position(|provider| provider == &integration.provider)
+            .unwrap_or(usize::MAX)
+    });
 }

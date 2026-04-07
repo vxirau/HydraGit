@@ -51,7 +51,10 @@ export function RepoTabBar({
               onClick={() => onSelectTab(tab.id)}
               title={tab.path}
             >
-              <span>{tab.name}</span>
+              <span className="repoTabIcon" aria-hidden="true">
+                <RepoIcon />
+              </span>
+              <span className="repoTabLabel">{tab.name}</span>
             </button>
             <button
               className="repoTabClose"
@@ -69,12 +72,12 @@ export function RepoTabBar({
           aria-label="Open new tab"
           title="New Tab"
         >
-          +
+          <PlusIcon />
         </button>
       </div>
       <details ref={detailsRef} className="repoTabMenu">
         <summary className="repoTabMenuTrigger" aria-label="Search open tabs" title="Open tab list">
-          ▾
+          <ChevronDownIcon />
         </summary>
         <div className="repoTabMenuCard">
           <input
@@ -103,6 +106,9 @@ export function RepoTabBar({
                     }}
                     title={tab.path}
                   >
+                    <span className="repoTabIcon" aria-hidden="true">
+                      <RepoIcon />
+                    </span>
                     <span className="repoTabMenuItemLabel">{tab.name}</span>
                   </button>
                   <button
@@ -124,5 +130,29 @@ export function RepoTabBar({
         </div>
       </details>
     </section>
+  );
+}
+
+function RepoIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 4.5h5l2 2H17A2.5 2.5 0 0 1 19.5 9v8A2.5 2.5 0 0 1 17 19.5H7A2.5 2.5 0 0 1 4.5 17V7A2.5 2.5 0 0 1 7 4.5Z" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function ChevronDownIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
   );
 }

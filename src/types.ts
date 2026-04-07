@@ -86,6 +86,8 @@ export interface ImportPreviewProfile {
   author_name: string;
   author_email: string;
   repo_paths: string[];
+  /** Integration providers with their connection info (provider, base_url, username) */
+  integrations?: [IntegrationProvider, string, string][];
 }
 
 export interface ImportPreview {
@@ -110,6 +112,8 @@ export interface ImportSelection {
   author_name: string;
   author_email: string;
   repos: ImportRepoSelection[];
+  /** Integration providers with their connection info (provider, base_url, username) */
+  integrations?: [IntegrationProvider, string, string][];
 }
 
 export interface ImportRequest {
@@ -134,6 +138,7 @@ export interface BatchImportResult {
 
 export interface BranchInfo {
   name: string;
+  hash: string;
   upstream: string | null;
   head: boolean;
 }
@@ -141,6 +146,8 @@ export interface BranchInfo {
 export interface HistoryEntry {
   graph: string;
   hash: string;
+  full_hash: string;
+  parents: string[];
   author: string;
   author_email: string;
   date: string;

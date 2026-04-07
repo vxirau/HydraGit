@@ -21,7 +21,10 @@ interface ChangesSidebarProps {
   onOpenConflictResolver: (filePath: string) => void;
   onStageAll: () => void;
   onStageFile: (filePath: string) => void;
+  onStagePaths: (filePaths: string[]) => void;
   onUnstageFile: (filePath: string) => void;
+  onUnstagePaths: (filePaths: string[]) => void;
+  isDetachedHead: boolean;
 }
 
 export function ChangesSidebar({
@@ -41,7 +44,10 @@ export function ChangesSidebar({
   onOpenConflictResolver,
   onStageAll,
   onStageFile,
+  onStagePaths,
   onUnstageFile,
+  onUnstagePaths,
+  isDetachedHead,
 }: ChangesSidebarProps) {
   const [viewMode, setViewMode] = useState<WorkingTreeViewMode>("tree");
   const conflictCount = activeSnapshot?.conflicted.length ?? 0;
@@ -71,6 +77,13 @@ export function ChangesSidebar({
           />
         ) : (
           <>
+            {isDetachedHead ? (
+              <div className="panelSection detachedHeadBanner">
+                <div className="sectionTitle">Detached HEAD</div>
+                <p>Create or checkout a branch before committing or pushing.</p>
+              </div>
+            ) : null}
+
             {conflictCount > 0 ? (
               <ConflictPanel
                 conflicted={activeSnapshot?.conflicted ?? []}
@@ -89,6 +102,7 @@ export function ChangesSidebar({
               onViewModeChange={setViewMode}
               onActionAll={onStageAll}
               onActionFile={onStageFile}
+              onActionPaths={onStagePaths}
             />
 
             <WorkingTreePanel
@@ -99,6 +113,7 @@ export function ChangesSidebar({
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               onActionFile={onUnstageFile}
+              onActionPaths={onUnstagePaths}
             />
 
             <div className="panelSection">
@@ -118,7 +133,12 @@ export function ChangesSidebar({
               />
               <button
                 className="primaryButton commitButton"
-                disabled={!activeTab || !activeSnapshot || activeSnapshot.staged.length === 0}
+                disabled={
+                  !activeTab ||
+                  !activeSnapshot ||
+                  activeSnapshot.staged.length === 0 ||
+                  isDetachedHead
+                }
                 onClick={onCommit}
               >
                 Commit Staged Changes

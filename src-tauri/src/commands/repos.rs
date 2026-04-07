@@ -153,15 +153,19 @@ pub async fn load_repo_snapshot(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
     let _ = profile_id;
-    let snapshot_options = {
+    let mut snapshot_options = {
         let store = state
             .store
             .lock()
             .map_err(|_| "State lock poisoned".to_owned())?;
         store.snapshot_options()
     };
+    if let Some(limit) = commit_limit {
+        snapshot_options.commit_limit = limit.clamp(50, 5000);
+    }
     tauri::async_runtime::spawn_blocking(move || history::load_snapshot(&repo_path, snapshot_options))
         .await
         .map_err(|error| error.to_string())?
@@ -243,6 +247,25 @@ pub async fn push_repo(
             SnapshotOptions {
                 commit_limit: preferences.graph_commit_limit,
             },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pull_repo(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, |identity, repo_path, preferences| {
+        utils::pull(
+            &repo_path,
+            &identity,
+            SnapshotOptions {
+                commit_limit: preferences.graph_commit_limit,
+            },
+            preferences.auto_prune,
         )
     })
     .await

@@ -54,6 +54,23 @@ pub fn push(path: &str, identity: &GitIdentity, options: super::SnapshotOptions)
     super::history::load_snapshot(path, options)
 }
 
+pub fn pull(
+    path: &str,
+    identity: &GitIdentity,
+    options: super::SnapshotOptions,
+    auto_prune: bool,
+) -> Result<super::RepoSnapshot> {
+    let args = if auto_prune {
+        vec!["pull", "--prune", "--no-rebase"]
+    } else {
+        vec!["pull", "--no-rebase"]
+    };
+    let mut command = build_git_command(Some(path), identity);
+    command.args(args);
+    run_command(command, "git pull")?;
+    super::history::load_snapshot(path, options)
+}
+
 pub fn clone_repo(url: &str, destination: &str, identity: &GitIdentity) -> Result<()> {
     let destination_path = Path::new(destination);
     let parent = destination_path

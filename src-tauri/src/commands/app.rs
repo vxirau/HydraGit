@@ -13,6 +13,22 @@ pub async fn get_state(state: State<'_, AppState>) -> Result<PersistedState, Str
 }
 
 #[tauri::command]
+pub async fn reset_all_data(state: State<'_, AppState>) -> Result<PersistedState, String> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "State lock poisoned".to_owned())?;
+
+    // Reset to default state
+    store.persisted = PersistedState::default();
+    
+    // Save the empty state
+    store.save().map_err(|error| error.to_string())?;
+    
+    Ok(store.persisted.clone())
+}
+
+#[tauri::command]
 pub async fn update_preferences(
     state: State<'_, AppState>,
     input: UpdatePreferencesInput,

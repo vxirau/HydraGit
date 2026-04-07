@@ -13,6 +13,7 @@ interface WorkingTreePanelProps {
   onViewModeChange: (mode: WorkingTreeViewMode) => void;
   onActionAll?: () => void;
   onActionFile: (filePath: string) => void;
+  onActionPaths?: (filePaths: string[]) => void;
 }
 
 interface ContextMenuState {
@@ -40,6 +41,7 @@ export function WorkingTreePanel({
   onViewModeChange,
   onActionAll,
   onActionFile,
+  onActionPaths,
 }: WorkingTreePanelProps) {
   const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({});
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -162,8 +164,13 @@ export function WorkingTreePanel({
               <div className="changeMeta">
                 <strong title={change.path}>{basename(change.path)}</strong>
                 <span className="changePath">{change.path}</span>
-                <span className={`changeStatusBadge ${statusClassName(change.status)}`}>
-                  {change.status}
+                <span className="workingTreeRowMeta">
+                  <span className="workingTreeNodeIcon isLeaf">
+                    <FileIcon />
+                  </span>
+                  <span className={`changeStatusBadge ${statusClassName(change.status)}`}>
+                    {change.status}
+                  </span>
                 </span>
               </div>
               <button
@@ -184,7 +191,8 @@ export function WorkingTreePanel({
               depth={0}
               expandedPaths={expandedPaths}
               onToggleNode={toggleNode}
-              onActionFile={onActionFile}
+             onActionFile={onActionFile}
+              onActionPaths={onActionPaths}
               actionLabel={actionLabel}
               onOpenContextMenu={(event, nextNode) => {
                 event.preventDefault();
@@ -215,6 +223,17 @@ export function WorkingTreePanel({
               }}
             >
               {actionLabel} file
+            </button>
+          ) : onActionPaths ? (
+            <button
+              type="button"
+              className="commitContextMenuItem"
+              onClick={() => {
+                onActionPaths(collectLeafPaths(contextMenu.node));
+                setContextMenu(null);
+              }}
+            >
+              {actionLabel} folder
             </button>
           ) : (
             <button
@@ -250,6 +269,7 @@ function TreeRow({
   expandedPaths,
   onToggleNode,
   onActionFile,
+  onActionPaths,
   actionLabel,
   onOpenContextMenu,
 }: {
@@ -258,6 +278,7 @@ function TreeRow({
   expandedPaths: Record<string, boolean>;
   onToggleNode: (path: string) => void;
   onActionFile: (filePath: string) => void;
+  onActionPaths?: (filePaths: string[]) => void;
   actionLabel: string;
   onOpenContextMenu: (event: ReactMouseEvent<HTMLDivElement>, node: TreeNode) => void;
 }) {
@@ -283,6 +304,9 @@ function TreeRow({
         ) : (
           <span className="workingTreeTreeSpacer" />
         )}
+        <span className="workingTreeNodeIcon">
+          {isDirectory ? <FolderIcon isExpanded={isExpanded} /> : <FileIcon />}
+        </span>
         <span className={`workingTreeTreeName ${isDirectory ? "" : "isLeaf"}`}>{node.name}</span>
         <span className="workingTreeTreeStatus">{node.statusSummary}</span>
         {!isDirectory ? (
@@ -290,6 +314,14 @@ function TreeRow({
             className="secondaryButton sidebarActionButton workingTreeInlineAction"
             type="button"
             onClick={() => onActionFile(node.path)}
+          >
+            {actionLabel}
+          </button>
+        ) : onActionPaths ? (
+          <button
+            className="secondaryButton sidebarActionButton workingTreeInlineAction"
+            type="button"
+            onClick={() => onActionPaths(collectLeafPaths(node))}
           >
             {actionLabel}
           </button>
@@ -305,6 +337,7 @@ function TreeRow({
               expandedPaths={expandedPaths}
               onToggleNode={onToggleNode}
               onActionFile={onActionFile}
+              onActionPaths={onActionPaths}
               actionLabel={actionLabel}
               onOpenContextMenu={onOpenContextMenu}
             />
@@ -376,9 +409,20 @@ function summarizeChildren(children: TreeNode[]) {
   });
 
   return Array.from(counts.entries())
-    .slice(0, 2)
-    .map(([status, count]) => `${status.toLowerCase()} ${count}`)
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, 3)
+    .map(([status, count]) => `${count} ${status.toLowerCase()}`)
     .join(" · ");
+}
+
+function collectLeafPaths(node: TreeNode) {
+  const paths: string[] = [];
+  walkNodes(node, (entry) => {
+    if (entry.kind === "file") {
+      paths.push(entry.path);
+    }
+  });
+  return paths;
 }
 
 function walkNodes(nodes: TreeNode[] | TreeNode, visit: (node: TreeNode) => void) {
@@ -409,4 +453,26 @@ function statusClassName(status: string) {
   if (normalized.includes("delete")) return "isDeleted";
   if (normalized.includes("rename")) return "isRenamed";
   return "isModified";
+}
+
+function FolderIcon({ isExpanded }: { isExpanded: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d={
+          isExpanded
+            ? "M3 7h7l2 2h9v8.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"
+            : "M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"
+        }
+      />
+    </svg>
+  );
+}
+
+function FileIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 3.5h7l4.5 4.5v11A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Zm6.5 1.8V9H17" />
+    </svg>
+  );
 }

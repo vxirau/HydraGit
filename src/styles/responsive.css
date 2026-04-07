@@ -1,6 +1,6 @@
 @media (max-width: 1360px) {
   .workspace {
-    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr) minmax(17rem, 20rem);
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr) minmax(18.5rem, 22rem);
   }
 
   .topChrome,

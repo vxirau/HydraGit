@@ -1,4 +1,5 @@
-import type { CommitDetails } from "../../types";
+import { useMemo, useState } from "react";
+import type { CommitDetails, CommitFileChange } from "../../types";
 
 interface CommitInspectorProps {
   details?: CommitDetails;
@@ -6,11 +7,27 @@ interface CommitInspectorProps {
   onBack: () => void;
 }
 
+type CommitInspectorViewMode = "path" | "tree";
+
+interface CommitTreeNode {
+  id: string;
+  name: string;
+  path: string;
+  kind: "directory" | "file";
+  children: CommitTreeNode[];
+  file?: CommitFileChange;
+  statusSummary: string;
+}
+
 export function CommitInspector({
   details,
   loading,
   onBack,
 }: CommitInspectorProps) {
+  const [viewMode, setViewMode] = useState<CommitInspectorViewMode>("tree");
+  const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({});
+  const tree = useMemo(() => buildCommitTree(details?.files ?? []), [details?.files]);
+
   if (loading) {
     return (
       <div className="panelSection commitInspectorState">
@@ -68,26 +85,213 @@ export function CommitInspector({
       <div className="panelSection commitInspectorFiles">
         <div className="commitInspectorFilesHeader">
           <div className="sectionTitle">Changed Files</div>
-          <span>{details.changed_files} total</span>
-        </div>
-        <div className="changeList">
-          {details.files.map((file) => (
-            <div key={`${details.hash}-${file.path}`} className="changeRow commitFileRow">
-              <div>
-                <strong title={file.path}>{basename(file.path)}</strong>
-                <span className="changePath">{file.path}</span>
-                <span>{file.status}</span>
-              </div>
-              <div className="commitFileStats">
-                <span className="commitFileAdditions">+{file.additions}</span>
-                <span className="commitFileDeletions">-{file.deletions}</span>
-              </div>
+          <div className="workingTreeHeaderActions">
+            <div className="workingTreeViewToggle" role="tablist" aria-label="Commit file view mode">
+              <button
+                className={viewMode === "path" ? "isActive" : ""}
+                type="button"
+                onClick={() => setViewMode("path")}
+              >
+                Path
+              </button>
+              <button
+                className={viewMode === "tree" ? "isActive" : ""}
+                type="button"
+                onClick={() => setViewMode("tree")}
+              >
+                Tree
+              </button>
             </div>
-          ))}
+            <span>{details.changed_files} total</span>
+          </div>
         </div>
+        {viewMode === "path" ? (
+          <div className="changeList">
+            {details.files.map((file) => (
+              <div key={`${details.hash}-${file.path}`} className="changeRow commitFileRow">
+                <div className="changeMeta">
+                  <strong title={file.path}>{basename(file.path)}</strong>
+                  <span className="changePath">{file.path}</span>
+                  <span className="workingTreeRowMeta">
+                    <span className="workingTreeNodeIcon isLeaf">
+                      <FileIcon />
+                    </span>
+                    <span className={`changeStatusBadge ${statusClassName(file.status)}`}>
+                      {file.status}
+                    </span>
+                  </span>
+                </div>
+                <div className="commitFileStats">
+                  <span className="commitFileAdditions">+{file.additions}</span>
+                  <span className="commitFileDeletions">-{file.deletions}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="workingTreeTree commitInspectorTree">
+            {tree.map((node) => (
+              <CommitTreeRow
+                key={node.id}
+                node={node}
+                depth={0}
+                expandedPaths={expandedPaths}
+                onToggleNode={(path) =>
+                  setExpandedPaths((current) => ({
+                    ...current,
+                    [path]: !current[path],
+                  }))
+                }
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
+}
+
+function CommitTreeRow({
+  node,
+  depth,
+  expandedPaths,
+  onToggleNode,
+}: {
+  node: CommitTreeNode;
+  depth: number;
+  expandedPaths: Record<string, boolean>;
+  onToggleNode: (path: string) => void;
+}) {
+  const isExpanded = expandedPaths[node.path] ?? depth === 0;
+  const isDirectory = node.kind === "directory";
+
+  return (
+    <>
+      <div
+        className={`workingTreeTreeRow commitInspectorTreeRow ${isDirectory ? "isDirectory" : "isFile"}`}
+        style={{ paddingLeft: `${depth * 0.85 + 0.35}rem` }}
+      >
+        {isDirectory ? (
+          <button
+            className="workingTreeTreeToggle"
+            type="button"
+            onClick={() => onToggleNode(node.path)}
+            aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
+          >
+            {isExpanded ? "▾" : "▸"}
+          </button>
+        ) : (
+          <span className="workingTreeTreeSpacer" />
+        )}
+        <span className="workingTreeNodeIcon">
+          {isDirectory ? <FolderIcon isExpanded={isExpanded} /> : <FileIcon />}
+        </span>
+        <span className={`workingTreeTreeName ${isDirectory ? "" : "isLeaf"}`}>{node.name}</span>
+        <span className="workingTreeTreeStatus">{node.statusSummary}</span>
+        {node.file ? (
+          <div className="commitFileStats">
+            <span className="commitFileAdditions">+{node.file.additions}</span>
+            <span className="commitFileDeletions">-{node.file.deletions}</span>
+          </div>
+        ) : null}
+      </div>
+
+      {isDirectory && isExpanded
+        ? node.children.map((child) => (
+            <CommitTreeRow
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              expandedPaths={expandedPaths}
+              onToggleNode={onToggleNode}
+            />
+          ))
+        : null}
+    </>
+  );
+}
+
+function buildCommitTree(files: CommitFileChange[]): CommitTreeNode[] {
+  const root: CommitTreeNode[] = [];
+
+  for (const file of files) {
+    const segments = file.path.split("/").filter(Boolean);
+    let currentLevel = root;
+    let currentPath = "";
+
+    segments.forEach((segment, index) => {
+      currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+      const isLeaf = index === segments.length - 1;
+      let existing = currentLevel.find((node) => node.name === segment);
+
+      if (!existing) {
+        existing = {
+          id: `${isLeaf ? "file" : "dir"}:${currentPath}`,
+          name: segment,
+          path: currentPath,
+          kind: isLeaf ? "file" : "directory",
+          children: [],
+          file: isLeaf ? file : undefined,
+          statusSummary: isLeaf ? file.status : "",
+        };
+        currentLevel.push(existing);
+      }
+
+      if (isLeaf) {
+        existing.file = file;
+        existing.statusSummary = file.status;
+      }
+
+      currentLevel = existing.children;
+    });
+  }
+
+  return root.map(annotateCommitNode).sort(compareCommitNodes);
+}
+
+function annotateCommitNode(node: CommitTreeNode): CommitTreeNode {
+  if (node.kind === "file") {
+    return node;
+  }
+
+  const children = node.children.map(annotateCommitNode).sort(compareCommitNodes);
+  return {
+    ...node,
+    children,
+    statusSummary: summarizeCommitChildren(children),
+  };
+}
+
+function summarizeCommitChildren(children: CommitTreeNode[]) {
+  const counts = new Map<string, number>();
+  walkCommitNodes(children, (node) => {
+    if (node.kind === "file" && node.file) {
+      counts.set(node.file.status, (counts.get(node.file.status) ?? 0) + 1);
+    }
+  });
+
+  return Array.from(counts.entries())
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, 3)
+    .map(([status, count]) => `${count} ${status.toLowerCase()}`)
+    .join(" · ");
+}
+
+function walkCommitNodes(nodes: CommitTreeNode[] | CommitTreeNode, visit: (node: CommitTreeNode) => void) {
+  const queue = Array.isArray(nodes) ? nodes : [nodes];
+  for (const node of queue) {
+    visit(node);
+    if (node.children.length > 0) {
+      walkCommitNodes(node.children, visit);
+    }
+  }
+}
+
+function compareCommitNodes(left: CommitTreeNode, right: CommitTreeNode) {
+  if (left.kind !== right.kind) {
+    return left.kind === "directory" ? -1 : 1;
+  }
+  return left.name.localeCompare(right.name);
 }
 
 function basename(path: string) {
@@ -107,4 +311,34 @@ function avatarInitials(author: string) {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
+}
+
+function statusClassName(status: string) {
+  const normalized = status.toLowerCase();
+  if (normalized.includes("add")) return "isAdded";
+  if (normalized.includes("delete")) return "isDeleted";
+  if (normalized.includes("rename")) return "isRenamed";
+  return "isModified";
+}
+
+function FolderIcon({ isExpanded }: { isExpanded: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d={
+          isExpanded
+            ? "M3 7h7l2 2h9v8.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"
+            : "M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"
+        }
+      />
+    </svg>
+  );
+}
+
+function FileIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 3.5h7l4.5 4.5v11A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Zm6.5 1.8V9H17" />
+    </svg>
+  );
 }

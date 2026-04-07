@@ -35,6 +35,7 @@ pub struct RepoSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct BranchInfo {
     pub name: String,
+    pub hash: String,
     pub upstream: Option<String>,
     pub head: bool,
 }
@@ -43,6 +44,8 @@ pub struct BranchInfo {
 pub struct HistoryEntry {
     pub graph: String,
     pub hash: String,
+    pub full_hash: String,
+    pub parents: Vec<String>,
     pub author: String,
     pub author_email: String,
     pub date: String,

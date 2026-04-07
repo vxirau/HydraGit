@@ -5,10 +5,12 @@ import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
 
 interface CommandBarProps {
   activeSnapshot?: RepoSnapshot;
+  isDetachedHead: boolean;
   commitSearch: string;
   onCommitSearchChange: (value: string) => void;
   onRefresh: () => void;
   onFetch: () => void;
+  onPull: () => void;
   onPush: () => void;
   onStageAll: () => void;
   onCheckoutBranch: (branchName: string) => void;
@@ -17,10 +19,12 @@ interface CommandBarProps {
 
 export function CommandBar({
   activeSnapshot,
+  isDetachedHead,
   commitSearch,
   onCommitSearchChange,
   onRefresh,
   onFetch,
+  onPull,
   onPush,
   onStageAll,
   onCheckoutBranch,
@@ -60,7 +64,7 @@ export function CommandBar({
             </div>
             <div className="contextText">
               <span>Branch</span>
-              <strong>{activeSnapshot?.head_branch ?? "Loading"}</strong>
+              <strong>{isDetachedHead ? "Detached HEAD" : (activeSnapshot?.head_branch ?? "Loading")}</strong>
               <small>
                 Ahead {activeSnapshot?.ahead ?? 0} / Behind {activeSnapshot?.behind ?? 0}
               </small>
@@ -71,7 +75,7 @@ export function CommandBar({
           <div className="branchMenuCard">
             <div className="branchMenuCurrent">
               <span className="sectionTitle">Current Branch</span>
-              <strong>{activeSnapshot?.head_branch ?? "Loading"}</strong>
+              <strong>{isDetachedHead ? "Detached HEAD" : (activeSnapshot?.head_branch ?? "Loading")}</strong>
               <small>
                 Ahead {activeSnapshot?.ahead ?? 0} / Behind {activeSnapshot?.behind ?? 0}
               </small>
@@ -136,10 +140,26 @@ export function CommandBar({
           onClick={onFetch}
         />
         <ActionButton
+          label="Pull"
+          hint={
+            isDetachedHead
+              ? "Pull is disabled while HEAD is detached"
+              : "Fetch and integrate upstream changes"
+          }
+          icon={<PullIcon />}
+          onClick={onPull}
+          disabled={isDetachedHead}
+        />
+        <ActionButton
           label="Push"
-          hint="Push current branch"
+          hint={
+            isDetachedHead
+              ? "Push is disabled while HEAD is detached"
+              : "Push current branch"
+          }
           icon={<PushIcon />}
           onClick={onPush}
+          disabled={isDetachedHead}
         />
         <ActionButton
           label="Stage"
@@ -168,14 +188,16 @@ function ActionButton({
   hint,
   icon,
   onClick,
+  disabled = false,
 }: {
   label: string;
   hint: string;
   icon: ReactNode;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
-    <button className="commandActionButton" onClick={onClick} title={hint}>
+    <button className="commandActionButton" onClick={onClick} title={hint} disabled={disabled}>
       <span className="commandActionIcon">{icon}</span>
       <span className="commandActionLabel">{label}</span>
     </button>
@@ -210,6 +232,14 @@ function PushIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 20V9m0 0 4 4m-4-4-4 4M5 5h14" />
+    </svg>
+  );
+}
+
+function PullIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 20V9m0 0 4 4m-4-4-4 4M5 5h14M7 19h10" />
     </svg>
   );
 }

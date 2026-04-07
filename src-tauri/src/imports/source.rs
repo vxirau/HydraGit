@@ -1,4 +1,4 @@
-use crate::models::GitHost;
+use crate::models::{GitHost, IntegrationProvider};
 use anyhow::Result;
 use serde::Serialize;
 use std::path::Path;
@@ -48,4 +48,16 @@ pub struct ImportProfile {
     pub author_email: String,
     /// Valid repository paths belonging to this profile / workspace.
     pub repo_paths: Vec<String>,
+    /// Integration providers with their connection info (provider, base_url, username).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub integrations: Vec<(IntegrationProvider, String, String)>,
+    /// Path to SSH private key.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ssh_private_key_path: String,
+    /// Path to SSH public key.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ssh_public_key_path: String,
+    /// Whether to use SSH agent.
+    #[serde(default)]
+    pub use_ssh_agent: bool,
 }
