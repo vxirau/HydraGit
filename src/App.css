@@ -179,7 +179,9 @@ select:focus {
 }
 
 .topChrome {
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-content: stretch;
 }
 
 .brandSubtle,
@@ -193,6 +195,7 @@ select:focus {
 .contextText small,
 .commandActionLabel {
   color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .brandSubtle,
@@ -246,6 +249,8 @@ select:focus {
   flex: 0 0 auto;
   justify-content: flex-end;
   flex-wrap: nowrap;
+  min-width: max-content;
+  padding-left: 0.18rem;
 }
 
 .profileMenu {
@@ -516,8 +521,10 @@ select:focus {
   gap: 0.28rem;
   overflow-x: auto;
   overflow-y: hidden;
+  padding-block: 0.12rem;
   scrollbar-width: thin;
   scrollbar-color: rgba(101, 244, 173, 0.26) transparent;
+  overscroll-behavior-x: contain;
 }
 
 .repoTab {
@@ -527,10 +534,16 @@ select:focus {
   flex: 0 0 auto;
   min-width: 12rem;
   max-width: min(18rem, 32vw);
-  padding: 0.12rem 0.28rem 0.12rem 0.32rem;
-  border-radius: 10px;
+  min-height: 2.32rem;
+  padding: 0.18rem 0.32rem 0.18rem 0.38rem;
+  border-radius: 12px;
   background: transparent;
   border: 1px solid transparent;
+  transition:
+    opacity 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease;
+  position: relative;
 }
 
 .repoTabButton {
@@ -538,10 +551,17 @@ select:focus {
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
-  padding: 0.38rem 0.32rem 0.38rem 0.18rem;
+  min-height: 1.92rem;
+  padding: 0.5rem 0.36rem 0.5rem 0.22rem;
   background: transparent;
   color: var(--text);
   font-size: 0.92rem;
+  line-height: 1.15;
+  cursor: grab;
+}
+
+.repoTabButton:active {
+  cursor: grabbing;
 }
 
 .repoTabIcon {
@@ -574,11 +594,15 @@ select:focus {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: 0.92rem;
 }
 
 .repoTabClose {
+  display: grid;
+  place-items: center;
+  min-height: 1.92rem;
   border-radius: var(--radius-sm);
-  padding: 0.32rem 0.5rem;
+  padding: 0.44rem 0.55rem;
   background: transparent;
   color: var(--muted);
   font-size: 0.92rem;
@@ -589,15 +613,55 @@ select:focus {
   background: rgba(255, 255, 255, 0.05);
 }
 
+.repoTab.isDragging {
+  opacity: 0.42;
+  transform: scale(0.96);
+}
+
+.repoTab.isDropBefore::before,
+.repoTab.isDropAfter::after,
+.repoNewTab.isDropAfter::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  bottom: 0.15rem;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 8px 1px rgba(101, 244, 173, 0.5);
+  animation: dropPulse 0.8s ease-in-out infinite;
+  z-index: 10;
+}
+
+@keyframes dropPulse {
+  0%, 100% {
+    opacity: 0.8;
+    box-shadow: 0 0 6px 1px rgba(101, 244, 173, 0.4);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 12px 2px rgba(101, 244, 173, 0.7);
+  }
+}
+
+.repoTab.isDropBefore::before {
+  left: -0.28rem;
+}
+
+.repoTab.isDropAfter::after {
+  right: -0.28rem;
+}
+
 .repoNewTab {
   flex: 0 0 auto;
-  min-width: 2rem;
-  height: 2rem;
-  border-radius: 10px;
+  min-width: 2.15rem;
+  height: 2.15rem;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px dashed var(--line-strong);
   color: var(--muted);
   font-size: 0.95rem;
+  position: relative;
 }
 
 .repoNewTab.isActive {
@@ -606,10 +670,13 @@ select:focus {
   background: rgba(255, 255, 255, 0.05);
 }
 
+.repoNewTab.isDropAfter::after {
+  right: -0.28rem;
+}
+
 .commandBar {
   min-height: 3.7rem;
   flex-wrap: nowrap;
-  justify-content: flex-start;
   gap: 0.7rem;
   padding-top: 0.18rem;
   padding-bottom: 0.18rem;
@@ -620,7 +687,7 @@ select:focus {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.42rem;
   padding: 0;
   border: 0;
   box-shadow: none;
@@ -641,6 +708,11 @@ select:focus {
   background: rgba(101, 244, 173, 0.22);
 }
 
+.repoTabMenuWrapper {
+  position: relative;
+  flex-shrink: 0;
+}
+
 .repoTabMenu {
   position: relative;
   z-index: 34;
@@ -653,9 +725,9 @@ select:focus {
 .repoTabMenuTrigger {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 10px;
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: 12px;
   list-style: none;
   color: var(--muted);
   background: rgba(255, 255, 255, 0.03);
@@ -752,16 +824,21 @@ select:focus {
 .commandContext,
 .commandTools {
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 1 1 0;
 }
 
 .commandContext {
-  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.commandTools {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .commandActions {
   flex: 0 0 auto;
-  margin-left: auto;
   display: flex;
   align-items: stretch;
   gap: 0;
@@ -880,7 +957,6 @@ select:focus {
 }
 
 .commandTools {
-  flex: 0 1 auto;
   gap: 0.55rem;
 }
 
@@ -1001,14 +1077,15 @@ select:focus {
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr) minmax(20rem, 24rem);
+  grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr) minmax(22rem, 28rem);
   gap: 0.85rem;
   min-height: 0;
   overflow: hidden;
+  transition: grid-template-columns 250ms ease;
 }
 
 .workspace.isSidebarCollapsed {
-  grid-template-columns: 3.2rem minmax(0, 1fr) minmax(20rem, 24rem);
+  grid-template-columns: 3.2rem minmax(0, 1fr) minmax(22rem, 28rem);
 }
 
 .newTabHub {
@@ -1156,33 +1233,117 @@ select:focus {
 .sidebarRail {
   display: grid;
   align-content: start;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  min-height: 0;
+  overflow: hidden;
 }
 
 .sidebarRailButton,
 .repoSidebarCollapseButton {
   display: grid;
   place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  border-radius: var(--radius-sm);
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: var(--radius-md);
   color: var(--text);
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--panel-border);
+  transition: all 180ms ease;
+  flex-shrink: 0;
 }
 
 .sidebarRailButton {
-  width: 100%;
-  height: 4rem;
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
+  width: 2.2rem;
+  height: 2.2rem;
+}
+
+.sidebarRailButton svg,
+.repoSidebarCollapseButton svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 200ms ease;
 }
 
 .sidebarRailButton:hover,
 .repoSidebarCollapseButton:hover {
-  border-color: rgba(101, 244, 173, 0.24);
+  border-color: rgba(101, 244, 173, 0.4);
+  background: rgba(101, 244, 173, 0.12);
+  transform: scale(1.05);
+}
+
+.sidebarRailButton:active,
+.repoSidebarCollapseButton:active {
+  transform: scale(0.95);
+}
+
+.sidebarRailDivider {
+  height: 1px;
+  background: var(--panel-border);
+  margin: 0.3rem 0;
+}
+
+.sidebarRailSection {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: all 180ms ease;
+  cursor: pointer;
+  position: relative;
+}
+
+.sidebarRailSection:hover {
+  color: var(--accent);
   background: rgba(101, 244, 173, 0.08);
+  border-color: rgba(101, 244, 173, 0.2);
+}
+
+.sidebarRailSection svg {
+  width: 1rem;
+  height: 1rem;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sidebarRailSectionTooltip {
+  position: absolute;
+  left: calc(100% + 0.5rem);
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(8, 11, 10, 0.95);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.6rem;
+  font-size: 0.75rem;
+  color: var(--text);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+  z-index: 100;
+  box-shadow: var(--shadow);
+}
+
+.sidebarRailSection:hover .sidebarRailSectionTooltip {
+  opacity: 1;
 }
 
 .panelHeader {
@@ -1222,7 +1383,7 @@ select:focus {
 
 .repoSidebarHeader.compact {
   justify-content: flex-end;
-  padding-bottom: 0;
+  padding: 0.75rem;
   border-bottom: 0;
 }
 
@@ -1317,58 +1478,200 @@ select:focus {
 
 .repoSidebarItems {
   display: grid;
-  gap: 0.45rem;
+  gap: 0.35rem;
 }
 
+/* Create Branch Row */
+.branchCreateRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.6rem 0.6rem;
+  margin-bottom: 0.4rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.branchCreateInput {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.85rem;
+  border-radius: var(--radius-sm);
+  background: rgba(9, 12, 17, 0.6);
+  border: 1px solid var(--panel-border);
+}
+
+.branchCreateInput:focus {
+  background: rgba(9, 13, 12, 0.9);
+  border-color: var(--accent);
+}
+
+.branchCreateInput::placeholder {
+  color: var(--muted);
+}
+
+.branchCreateButton {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: rgba(101, 244, 173, 0.12);
+  border: 1px solid rgba(101, 244, 173, 0.25);
+  color: var(--accent);
+  transition: all 150ms ease;
+}
+
+.branchCreateButton:hover:not(:disabled) {
+  background: rgba(101, 244, 173, 0.2);
+  border-color: rgba(101, 244, 173, 0.4);
+  transform: scale(1.05);
+}
+
+.branchCreateButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.branchCreateButton svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Branch Items */
 .repoSidebarBranch,
 .repoSidebarRemote,
 .repoSidebarEmpty {
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid var(--panel-border);
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
+  transition: all 150ms ease;
 }
 
-.repoSidebarBranch,
+.repoSidebarBranch {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.repoSidebarBranch:hover:not(.isCurrent) {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
 .repoSidebarRemote {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.7rem;
   width: 100%;
-  padding: 0.72rem 0.78rem;
+  padding: 0.6rem 0.65rem;
   color: var(--text);
   text-align: left;
 }
 
-.repoSidebarBranch div,
-.repoSidebarRemote {
-  min-width: 0;
+.branchIcon,
+.branchCurrentIndicator {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  border-radius: 6px;
 }
 
-.repoSidebarBranch strong,
-.repoSidebarRemote strong,
-.repoSidebarBranch span,
-.repoSidebarRemote span {
+.branchIcon {
+  color: var(--muted);
+}
+
+.branchIcon svg,
+.branchCurrentIndicator svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.branchCurrentIndicator {
+  background: rgba(101, 244, 173, 0.15);
+  color: var(--accent);
+}
+
+.branchCurrentIndicator svg {
+  stroke-width: 2;
+}
+
+.branchInfo {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.branchName {
   display: block;
+  font-size: 0.9rem;
+  font-weight: 550;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.repoSidebarBranch span,
-.repoSidebarRemote span,
-.repoSidebarEmpty {
+.branchMeta {
+  display: block;
+  font-size: 0.75rem;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+.branchAheadBehind {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--accent);
+  font-weight: 500;
+  font-family: "Space Mono", monospace;
+}
+
+.branchDivider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.06);
+  margin: 0.4rem 0.65rem;
+}
+
+/* Current Branch Styling */
 .repoSidebarBranch.isCurrent {
-  border-color: rgba(101, 244, 173, 0.26);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(101, 244, 173, 0.08);
+  border-color: rgba(101, 244, 173, 0.2);
+  cursor: default;
+}
+
+.repoSidebarBranch.isCurrent .branchName {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .repoSidebarEmpty {
-  padding: 0.8rem;
+  padding: 1rem;
   text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .repoMeta,
@@ -1419,7 +1722,7 @@ select:focus {
 }
 
 .rightPane .sectionTitle {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
 }
 
 .rightPane .panelHeader h2 {
@@ -1647,8 +1950,8 @@ select:focus {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 0.35rem;
-  min-height: 1.85rem;
+  gap: 0.4rem;
+  min-height: 2rem;
   border-radius: 8px;
   padding-top: 0.1rem;
   padding-bottom: 0.1rem;
@@ -1744,8 +2047,8 @@ select:focus {
 }
 
 .sidebarActionButton {
-  padding: 0.36rem 0.58rem;
-  font-size: 0.7rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.75rem;
 }
 
 .headerTools input {
@@ -1755,7 +2058,7 @@ select:focus {
 .historyTableHeader,
 .historyRow {
   display: grid;
-  grid-template-columns: 12.5rem 10rem minmax(0, 1fr) 13.5rem 6rem;
+  grid-template-columns: var(--branch-col-width, 12.5rem) var(--graph-col-width, 10rem) minmax(22rem, 1fr) 13.5rem 6rem;
   gap: 0.68rem;
   align-items: center;
   padding: 0.46rem 0.68rem;
@@ -1773,6 +2076,7 @@ select:focus {
   display: grid;
   gap: 0;
   overflow: auto;
+  min-width: max-content;
   min-height: 0;
   align-content: start;
   grid-auto-rows: max-content;
@@ -1783,7 +2087,7 @@ select:focus {
 
 .historyTableHeader--tree,
 .historyRow--tree {
-  grid-template-columns: 12.5rem 10rem minmax(0, 1fr) 13.5rem 6rem;
+  grid-template-columns: var(--branch-col-width, 12.5rem) var(--graph-col-width, 10rem) minmax(22rem, 1fr) 13.5rem 6rem;
 }
 
 .historyTableHeader--tree {
@@ -1793,9 +2097,15 @@ select:focus {
 .historyTreeTable .historyRow {
   border: 0;
   border-radius: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
   background: transparent;
   transform: none;
+  position: relative;
+  overflow: hidden;
+}
+
+.historyTreeTable .historyRow::before {
+  content: none;
 }
 
 .historyTreeTable .historyRow:first-child {
@@ -1803,12 +2113,23 @@ select:focus {
 }
 
 .historyTreeTable .historyRow:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.historyTreeTable .historyRow.hasStaleRef {
+  background: transparent;
+}
+
+.historyTreeTable .historyRow.hasStaleRef:hover {
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .historyTreeTable .historyRow.isSelected {
-  background: rgba(101, 244, 173, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(101, 244, 173, 0.18);
+  background: rgba(101, 244, 173, 0.06);
+}
+
+.historyTreeTable .historyRow.isSelected::before {
+  content: none;
 }
 
 .historyLoadMore {
@@ -1821,12 +2142,25 @@ select:focus {
 
 .graphBranchCell {
   min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.32rem;
-  flex-wrap: wrap;
+  display: grid;
+  grid-auto-flow: row;
+  grid-auto-rows: max-content;
+  justify-items: end;
   align-content: center;
+  gap: 0.16rem;
+  padding-right: 0.08rem;
+  position: relative;
+  z-index: 2;
+}
+
+.graphBranchCell::after {
+  content: "";
+  position: absolute;
+  right: -0.06rem;
+  top: 50%;
+  width: 0.6rem;
+  border-top: 1px solid var(--row-accent);
+  opacity: 0.35;
 }
 
 .graphTreeCell {
@@ -1834,78 +2168,128 @@ select:focus {
   height: 2.25rem;
   min-width: 0;
   overflow: visible;
+  z-index: 2;
+}
+
+.graphTreeCell::before {
+  content: none;
 }
 
 .graphTreeSvg {
   display: block;
   overflow: visible;
+  position: relative;
+  z-index: 1;
 }
 
 .graphTreeLine {
   stroke-width: 2;
   stroke-linecap: round;
-  opacity: 0.96;
+  opacity: 0.88;
 }
 
 .graphTreeLine.isPassive {
-  stroke-width: 1.6;
-  opacity: 0.46;
+  stroke-width: 2;
+  opacity: 0.55;
 }
 
 .graphTreeLine.isActive {
-  stroke-width: 2.15;
-  opacity: 0.98;
+  stroke-width: 2;
+  opacity: 0.92;
 }
 
 .graphTreeLine.isMerge {
-  stroke-width: 2.2;
-  opacity: 0.96;
-}
-
-.graphTreeGuide {
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  opacity: 0.52;
+  stroke-width: 2;
+  opacity: 0.92;
 }
 
 .graphTreeCurve {
   fill: none;
-  stroke-width: 2.4;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.98;
+  opacity: 0.92;
 }
 
 .graphTreeCurve.isCarry {
-  stroke-width: 1.75;
-  opacity: 0.6;
+  stroke-width: 2;
+  opacity: 0.55;
 }
 
 .graphTreeCurve.isPrimary {
-  stroke-width: 2.15;
-  opacity: 0.9;
+  stroke-width: 2;
+  opacity: 0.92;
 }
 
 .graphTreeCurve.isMerge {
-  opacity: 1;
-  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.12));
+  stroke-width: 2;
+  opacity: 0.92;
+}
+
+.graphTreeLine.isStale,
+.graphTreeCurve.isStale {
+  stroke-dasharray: 4 3;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
+.graphTreeLine.isGhostLane,
+.graphTreeCurve.isGhostLane {
+  stroke-dasharray: 4 3;
+  opacity: 0.4;
+}
+
+.graphTreeTopMarker {
+  stroke-width: 1.5;
+  opacity: 0.7;
+  filter: none;
+}
+
+.graphTreeTopMarker.isStale {
+  stroke-dasharray: none;
 }
 
 .graphTreeNodeButton {
   position: absolute;
   display: grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   padding: 0;
+  border: 2px solid var(--node-accent, #65f4ad);
   border-radius: 999px;
-  background: var(--node-fill);
-  color: #f5fff8;
-  font-size: 0.46rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  box-shadow: 0 0 0 2px rgba(7, 10, 9, 0.96), 0 0 0 3px var(--node-accent-soft, var(--node-accent));
+  background: var(--node-fill, var(--node-accent, #65f4ad));
+  color: transparent;
+  font-size: 0;
+  box-shadow: 0 0 0 2px rgba(8, 12, 11, 0.95);
   z-index: 2;
+  cursor: context-menu;
+  transition: transform 120ms ease;
+}
+
+.graphTreeNodeButton:hover {
+  transform: scale(1.3);
+}
+
+.graphTreeNodeButton.isStale {
+  border-color: var(--node-accent, #b48cff);
+  border-style: dashed;
+  background: rgba(8, 12, 11, 0.95);
+  box-shadow: 0 0 0 2px rgba(8, 12, 11, 0.95);
+}
+
+.graphTreeNodeCore {
+  width: 0;
+  height: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.graphTreeNodeCore.isStale {
+  width: 0;
+  height: 0;
+  box-shadow: none;
+  background: transparent;
 }
 
 .graphRefCluster {
@@ -1930,6 +2314,23 @@ select:focus {
   min-width: 0;
   display: grid;
   gap: 0.2rem;
+  position: relative;
+  z-index: 2;
+}
+
+.historyCommit--tree {
+  padding-left: 0.68rem;
+}
+
+.historyCommit--tree::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.2rem;
+  bottom: 0.2rem;
+  width: 2px;
+  background: var(--row-accent);
+  box-shadow: none;
 }
 
 .historyCommitMain {
@@ -1957,13 +2358,14 @@ select:focus {
   align-items: center;
   gap: 0.28rem;
   min-height: 1.08rem;
-  padding: 0.08rem 0.42rem;
-  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 0.62rem;
+  font-size: 0.68rem;
+  font-family: "Space Mono", monospace;
   line-height: 1;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.04);
   white-space: nowrap;
 }
 
@@ -1975,27 +2377,35 @@ select:focus {
 
 .historyRef.isCurrent,
 .historyRef--local_branch {
-  color: #08100d;
-  border-color: rgba(101, 244, 173, 0.38);
-  background: rgba(101, 244, 173, 0.92);
+  color: var(--accent);
+  border-color: rgba(101, 244, 173, 0.3);
+  background: rgba(101, 244, 173, 0.08);
 }
 
 .historyRef--remote_branch {
-  color: #d7ffef;
-  border-color: rgba(61, 215, 255, 0.24);
-  background: rgba(21, 49, 58, 0.92);
+  color: #89d4ff;
+  border-color: rgba(61, 215, 255, 0.2);
+  background: rgba(61, 215, 255, 0.06);
 }
 
 .historyRef--tag {
-  color: #fff2cc;
-  border-color: rgba(255, 209, 102, 0.24);
-  background: rgba(67, 51, 18, 0.92);
+  color: #ffd166;
+  border-color: rgba(255, 209, 102, 0.2);
+  background: rgba(255, 209, 102, 0.06);
 }
 
 .historyRef--head {
-  color: #f7d8ff;
-  border-color: rgba(180, 140, 255, 0.24);
-  background: rgba(49, 33, 72, 0.92);
+  color: #c9a8ff;
+  border-color: rgba(180, 140, 255, 0.2);
+  background: rgba(180, 140, 255, 0.06);
+}
+
+.historyRef.isStale {
+  border-style: dashed;
+  border-color: rgba(180, 140, 255, 0.4);
+  color: #c9a8ff;
+  background: rgba(180, 140, 255, 0.06);
+  opacity: 0.7;
 }
 
 .historyAuthor {
@@ -2103,6 +2513,7 @@ select:focus {
   position: fixed;
   z-index: 80;
   display: grid;
+  gap: 0.08rem;
   min-width: 17rem;
   padding: 0.38rem;
   border-radius: 14px;
@@ -2110,7 +2521,22 @@ select:focus {
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(16px);
-  transform: translate(8px, 8px);
+}
+
+.commitContextMenuTitle {
+  padding: 0.28rem 0.56rem 0.04rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commitContextMenuMeta {
+  padding: 0 0.56rem 0.34rem;
+  font-family: "Space Mono", monospace;
+  font-size: 0.66rem;
+  color: var(--muted);
 }
 
 .commitContextMenuItem {
@@ -2475,4 +2901,121 @@ select:focus {
   color: #ff8f8f;
   font-size: 0.85rem;
   margin-right: 0.5rem;
+}
+
+.toastContainer {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 24rem;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem;
+  border-radius: var(--radius-lg);
+  background: rgba(14, 18, 17, 0.98);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(16px);
+  animation: toastSlideIn 300ms ease;
+  pointer-events: auto;
+  min-width: 18rem;
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.toast--success {
+  border-color: rgba(101, 244, 173, 0.4);
+}
+
+.toast--error {
+  border-color: rgba(255, 143, 143, 0.4);
+}
+
+.toast--info {
+  border-color: rgba(101, 200, 244, 0.3);
+}
+
+.toastIcon {
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  flex-shrink: 0;
+}
+
+.toastIcon svg {
+  width: 100%;
+  height: 100%;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.toast--success .toastIcon {
+  color: var(--accent);
+}
+
+.toast--error .toastIcon {
+  color: var(--danger);
+}
+
+.toast--info .toastIcon {
+  color: #65c8f4;
+}
+
+.toastMessage {
+  flex: 1;
+  font-size: 0.88rem;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.toastClose {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 150ms ease;
+}
+
+.toastClose:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.toastClose svg {
+  width: 1rem;
+  height: 1rem;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }

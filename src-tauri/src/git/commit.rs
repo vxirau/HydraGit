@@ -32,11 +32,16 @@ pub fn commit(
     };
 
     // Create signatures
-    let author = if !identity.author_name.trim().is_empty() && !identity.author_email.trim().is_empty() {
-        Signature::new(&identity.author_name, &identity.author_email, &git2::Time::new(0, 0))?
-    } else {
-        repo.signature()?
-    };
+    let author =
+        if !identity.author_name.trim().is_empty() && !identity.author_email.trim().is_empty() {
+            Signature::new(
+                &identity.author_name,
+                &identity.author_email,
+                &git2::Time::new(0, 0),
+            )?
+        } else {
+            repo.signature()?
+        };
     let committer = author.clone();
 
     // Create the commit with parent references
@@ -44,7 +49,7 @@ pub fn commit(
         Some(commit) => vec![commit],
         None => vec![],
     };
-    
+
     let commit_id = repo.commit(
         Some("HEAD"),
         &author,
@@ -60,7 +65,11 @@ pub fn commit(
     super::history::load_snapshot(path, options)
 }
 
-pub fn init_repo(destination: &str, _identity: &GitIdentity, default_branch_name: &str) -> Result<()> {
+pub fn init_repo(
+    destination: &str,
+    _identity: &GitIdentity,
+    default_branch_name: &str,
+) -> Result<()> {
     fs::create_dir_all(destination)
         .with_context(|| format!("Unable to create repository directory {destination}"))?;
     let mut opts = git2::RepositoryInitOptions::new();

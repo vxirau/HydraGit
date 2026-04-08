@@ -7,12 +7,12 @@ mod state;
 mod storage;
 
 use crate::commands::{
-    apply_imports, checkout_branch, checkout_commit, close_tab, clone_repo, commit_changes,
+    apply_imports, checkout_branch, checkout_commit, clone_repo, close_tab, commit_changes,
     create_branch, create_profile, delete_profile, disconnect_integration, fetch_repo,
     generate_profile_ssh_key, get_state, init_repo, list_import_sources, load_commit_details,
     load_conflict_file, load_repo_snapshot, open_repo, preview_import, pull_repo, push_repo,
-    reset_all_data, resolve_conflict_side, save_conflict_resolution, select_profile, select_tab,
-    stage_all_changes, stage_file_change, unstage_file_change, update_integration,
+    reorder_tab, reset_all_data, resolve_conflict_side, save_conflict_resolution, select_profile,
+    select_tab, stage_all_changes, stage_file_change, unstage_file_change, update_integration,
     update_preferences, update_profile, update_profile_ssh,
 };
 use crate::state::AppState;
@@ -44,7 +44,11 @@ pub fn run() {
                 "HydraGit",
                 true,
                 &[
-                    &PredefinedMenuItem::about(handle, Some("About HydraGit"), Some(about_metadata))?,
+                    &PredefinedMenuItem::about(
+                        handle,
+                        Some("About HydraGit"),
+                        Some(about_metadata),
+                    )?,
                     &PredefinedMenuItem::separator(handle)?,
                     &PredefinedMenuItem::services(handle, None)?,
                     &PredefinedMenuItem::separator(handle)?,
@@ -99,12 +103,23 @@ pub fn run() {
                 handle,
                 "Help",
                 true,
-                &[&PredefinedMenuItem::about(handle, Some("About HydraGit"), None)?],
+                &[&PredefinedMenuItem::about(
+                    handle,
+                    Some("About HydraGit"),
+                    None,
+                )?],
             )?;
 
             Menu::with_items(
                 handle,
-                &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu, &help_menu],
+                &[
+                    &app_menu,
+                    &file_menu,
+                    &edit_menu,
+                    &view_menu,
+                    &window_menu,
+                    &help_menu,
+                ],
             )
         })
         .manage(AppState::new())
@@ -128,6 +143,7 @@ pub fn run() {
             init_repo,
             select_tab,
             close_tab,
+            reorder_tab,
             load_repo_snapshot,
             load_commit_details,
             fetch_repo,

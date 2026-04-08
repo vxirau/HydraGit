@@ -152,7 +152,8 @@ fn config_file_path(home_dir: &Path) -> std::path::PathBuf {
 fn infer_host_from_repos(repo_paths: &[String]) -> (GitHost, String) {
     let mut counts: HashMap<(GitHost, String), usize> = HashMap::new();
     for path in repo_paths {
-        if let Ok(Some(url)) = crate::git::utils::read_repo_config_value(path, "remote.origin.url") {
+        if let Ok(Some(url)) = crate::git::utils::read_repo_config_value(path, "remote.origin.url")
+        {
             let (host, domain) = parse_remote_url_host(&url);
             *counts.entry((host, domain)).or_insert(0) += 1;
         }

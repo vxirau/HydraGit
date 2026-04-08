@@ -49,7 +49,11 @@ pub fn fetch(
     super::history::load_snapshot(path, options)
 }
 
-pub fn push(path: &str, identity: &GitIdentity, options: super::SnapshotOptions) -> Result<super::RepoSnapshot> {
+pub fn push(
+    path: &str,
+    identity: &GitIdentity,
+    options: super::SnapshotOptions,
+) -> Result<super::RepoSnapshot> {
     run_git(Some(path), identity, ["push"])?;
     super::history::load_snapshot(path, options)
 }

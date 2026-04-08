@@ -21,10 +21,10 @@ pub async fn reset_all_data(state: State<'_, AppState>) -> Result<PersistedState
 
     // Reset to default state
     store.persisted = PersistedState::default();
-    
+
     // Save the empty state
     store.save().map_err(|error| error.to_string())?;
-    
+
     Ok(store.persisted.clone())
 }
 

@@ -86,8 +86,8 @@ export interface ImportPreviewProfile {
   author_name: string;
   author_email: string;
   repo_paths: string[];
-  /** Integration providers with their connection info (provider, base_url, username) */
-  integrations?: [IntegrationProvider, string, string][];
+  /** Integration providers with their connection info (provider, base_url, username, access_token) */
+  integrations?: [IntegrationProvider, string, string, string][];
 }
 
 export interface ImportPreview {
@@ -112,8 +112,8 @@ export interface ImportSelection {
   author_name: string;
   author_email: string;
   repos: ImportRepoSelection[];
-  /** Integration providers with their connection info (provider, base_url, username) */
-  integrations?: [IntegrationProvider, string, string][];
+  /** Integration providers with their connection info (provider, base_url, username, access_token) */
+  integrations?: [IntegrationProvider, string, string, string][];
 }
 
 export interface ImportRequest {

@@ -12,6 +12,7 @@ interface AppTopChromeProps {
   onManageProfiles: () => void;
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
+  onReorderTab: (draggedTabId: string, targetTabId: string | null, placeAfter: boolean) => void;
   onOpenNewTab: () => void;
 }
 
@@ -25,6 +26,7 @@ export function AppTopChrome({
   onManageProfiles,
   onSelectTab,
   onCloseTab,
+  onReorderTab,
   onOpenNewTab,
 }: AppTopChromeProps) {
   return (
@@ -35,6 +37,7 @@ export function AppTopChrome({
         newTabActive={newTabActive}
         onSelectTab={onSelectTab}
         onCloseTab={onCloseTab}
+        onReorderTab={onReorderTab}
         onOpenNewTab={onOpenNewTab}
       />
       <div className="topChromeActions">

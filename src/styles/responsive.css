@@ -66,21 +66,19 @@
     flex-direction: column;
   }
 
-  .topChrome,
-  .topChromeActions,
   .repoRail,
   .commandContext,
   .commandTools {
     width: 100%;
-    flex-wrap: wrap;
   }
 
   .repoTabs {
     width: 100%;
   }
 
-  .profileMenu {
-    margin-left: auto;
+  .topChromeActions {
+    width: auto;
+    justify-content: flex-end;
   }
 
   .branchMenu,

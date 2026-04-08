@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import type { BranchInfo, RepoSnapshot } from "../../types";
 
 interface RepoSidebarProps {
@@ -7,6 +7,7 @@ interface RepoSidebarProps {
   filter: string;
   onFilterChange: (value: string) => void;
   onCheckoutBranch: (branchName: string) => void;
+  onCreateBranch: (branchName: string) => void;
   onCollapse: () => void;
 }
 
@@ -15,8 +16,10 @@ export function RepoSidebar({
   filter,
   onFilterChange,
   onCheckoutBranch,
+  onCreateBranch,
   onCollapse,
 }: RepoSidebarProps) {
+  const [newBranchName, setNewBranchName] = useState("");
   const deferredFilter = useDeferredValue(filter.trim().toLowerCase());
   const filteredLocalBranches = useMemo(
     () => filterBranches(activeSnapshot?.branches ?? [], deferredFilter),
@@ -50,7 +53,7 @@ export function RepoSidebar({
           title="Collapse sidebar"
           aria-label="Collapse sidebar"
         >
-          ←
+          <PanelLeftIcon />
         </button>
       </div>
 
@@ -64,23 +67,85 @@ export function RepoSidebar({
       </label>
 
       <div className="repoSidebarSections">
-        <SidebarSection icon={<LocalIcon />} title="LOCAL" count={filteredLocalBranches.length}>
+        <SidebarSection icon={<LocalIcon />} title="Branches" count={filteredLocalBranches.length} defaultOpen={true}>
+          {/* Create Branch Input */}
+          <div className="branchCreateRow">
+            <input
+              type="text"
+              className="branchCreateInput"
+              placeholder="Create new branch..."
+              value={newBranchName}
+              onChange={(e) => setNewBranchName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && newBranchName.trim()) {
+                  onCreateBranch(newBranchName.trim());
+                  setNewBranchName("");
+                }
+              }}
+            />
+            <button
+              className="branchCreateButton"
+              onClick={() => {
+                if (newBranchName.trim()) {
+                  onCreateBranch(newBranchName.trim());
+                  setNewBranchName("");
+                }
+              }}
+              disabled={!newBranchName.trim()}
+              title="Create branch from HEAD"
+            >
+              <PlusIcon />
+            </button>
+          </div>
+
           <div className="repoSidebarItems">
-            {filteredLocalBranches.map((branch) => (
+            {/* Current Branch - Prominent */}
+            {filteredLocalBranches.filter(b => b.head).map((branch) => (
+              <div key={branch.name} className="repoSidebarBranch isCurrent">
+                <div className="branchCurrentIndicator">
+                  <CurrentBranchIcon />
+                </div>
+                <div className="branchInfo">
+                  <strong className="branchName">{branch.name}</strong>
+                  {((activeSnapshot?.ahead ?? 0) > 0 || (activeSnapshot?.behind ?? 0) > 0) ? (
+                    <span className="branchAheadBehind">
+                      {(activeSnapshot?.ahead ?? 0) > 0 && `↑${activeSnapshot!.ahead} `}
+                      {(activeSnapshot?.behind ?? 0) > 0 && `↓${activeSnapshot!.behind}`}
+                    </span>
+                  ) : (
+                    <span className="branchMeta">Current branch</span>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {/* Divider if there are other branches */}
+            {filteredLocalBranches.some(b => !b.head) && filteredLocalBranches.some(b => b.head) && (
+              <div className="branchDivider" />
+            )}
+
+            {/* Other Branches */}
+            {filteredLocalBranches.filter(b => !b.head).map((branch) => (
               <button
                 key={branch.name}
-                className={`repoSidebarBranch ${branch.head ? "isCurrent" : ""}`}
+                className="repoSidebarBranch"
                 onClick={() => onCheckoutBranch(branch.name)}
+                title={`Checkout ${branch.name}`}
               >
-                <div>
-                  <strong>{branch.name}</strong>
-                  <span>{branch.head ? "Checked out" : branch.upstream ?? "Local branch"}</span>
+                <div className="branchIcon">
+                  <BranchIcon />
                 </div>
-                {branch.head ? <span className="branchBadge">Current</span> : null}
+                <div className="branchInfo">
+                  <strong className="branchName">{branch.name}</strong>
+                  {branch.upstream && (
+                    <span className="branchMeta">{branch.upstream.replace(/^origin\//, "")}</span>
+                  )}
+                </div>
               </button>
             ))}
+
             {filteredLocalBranches.length === 0 ? (
-              <div className="repoSidebarEmpty">No matching local branches</div>
+              <div className="repoSidebarEmpty">No matching branches</div>
             ) : null}
           </div>
         </SidebarSection>
@@ -122,14 +187,16 @@ function SidebarSection({
   title,
   count,
   children,
+  defaultOpen = false,
 }: {
   icon: ReactNode;
   title: string;
   count: number;
   children?: ReactNode;
+  defaultOpen?: boolean;
 }) {
   return (
-    <details className="repoSidebarSection">
+    <details className="repoSidebarSection" open={defaultOpen}>
       <summary className="repoSidebarSectionSummary">
         <div className="repoSidebarSectionTitle">
           <span className="repoSidebarChevron">›</span>
@@ -214,6 +281,42 @@ function TeamsIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M16 21v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1m17 0v-1a4 4 0 0 0-3-3.87M14 3.13a4 4 0 0 1 0 7.75M10 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm10 4a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
+    </svg>
+  );
+}
+
+function PanelLeftIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 4h16v16H4V4zm14 2H6v12h12V6z" />
+      <path d="M9 4v16" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function CurrentBranchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 8V5M8 12H5M12 16v3M16 12h3" />
+    </svg>
+  );
+}
+
+function BranchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="18" cy="18" r="3" />
+      <path d="M6 9v3a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v3" />
     </svg>
   );
 }

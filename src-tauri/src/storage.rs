@@ -48,8 +48,9 @@ impl ConfigDatabase {
             })?;
         }
 
-        let connection = Connection::open(&self.db_path)
-            .with_context(|| format!("Unable to open config database {}", self.db_path.display()))?;
+        let connection = Connection::open(&self.db_path).with_context(|| {
+            format!("Unable to open config database {}", self.db_path.display())
+        })?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
@@ -274,9 +275,8 @@ impl ConfigDatabase {
             profiles.push(profile);
         }
 
-        let mut recent_stmt = connection.prepare(
-            "SELECT name, path FROM recent_repos ORDER BY position ASC",
-        )?;
+        let mut recent_stmt =
+            connection.prepare("SELECT name, path FROM recent_repos ORDER BY position ASC")?;
         let recent_rows = recent_stmt.query_map([], |row| {
             Ok(RecentRepo {
                 name: row.get(0)?,
@@ -453,7 +453,11 @@ impl ConfigDatabase {
 }
 
 fn bool_to_int(value: bool) -> i64 {
-    if value { 1 } else { 0 }
+    if value {
+        1
+    } else {
+        0
+    }
 }
 
 fn format_git_host(host: GitHost) -> &'static str {

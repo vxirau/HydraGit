@@ -1,22 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from "react";
 import type { BranchInfo, HistoryRef } from "../../types";
 import { buildGraphLayout, type GraphLayoutRow } from "./graph/layout";
 
 const lanePalette = [
-  "#36d3ff",
   "#65f4ad",
   "#5f8bff",
+  "#36d3ff",
   "#ff8d5c",
-  "#d8ff62",
   "#b48cff",
   "#ff6fb5",
+  "#d8ff62",
   "#ffd166",
 ];
 
 const graphMetrics = {
   rowHeight: 36,
-  laneStep: 20,
+  laneStep: 22,
   nodeSize: 14,
 };
 
@@ -27,6 +31,7 @@ interface CommitGraphProps {
   onSelectCommit: (commitHash: string) => void;
   onCheckoutCommit: (commitHash: string) => void;
   onCreateBranchFromCommit: (commitHash: string) => void;
+  onCheckoutBranch?: (branchName: string) => void;
   onLoadMore?: () => void;
   canLoadMore?: boolean;
   loadingMore?: boolean;
@@ -38,6 +43,15 @@ interface ContextMenuState {
   y: number;
 }
 
+interface GhostBranchLane {
+  id: string;
+  branch_name: string;
+  color: string;
+  lane_slot: number;
+  tip_row: number;
+  tip_lane: number;
+}
+
 export function CommitGraph({
   history,
   branches = [],
@@ -45,15 +59,32 @@ export function CommitGraph({
   onSelectCommit,
   onCheckoutCommit,
   onCreateBranchFromCommit,
+  onCheckoutBranch,
   onLoadMore,
   canLoadMore = false,
   loadingMore = false,
 }: CommitGraphProps) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const rows = useMemo(() => buildGraphLayout(history, branches), [branches, history]);
-  const maxLaneCount = useMemo(
-    () => Math.max(6, ...rows.map((row) => row.lane_count)),
-    [rows],
+  const ghostBranchLanes = useMemo(
+    () => buildGhostBranchLanes(rows, branches, history),
+    [branches, history, rows],
+  );
+  const leftGhostLaneCount = ghostBranchLanes.length;
+  const graphWidth = useMemo(
+    () => Math.max(120, maxLaneCountForRows(rows, leftGhostLaneCount) * graphMetrics.laneStep + 20),
+    [leftGhostLaneCount, rows],
+  );
+  const graphColumnWidth = useMemo(() => graphWidth + 14, [graphWidth]);
+  const branchColumnWidth = useMemo(() => estimateBranchColumnWidth(rows), [rows]);
+  const treeColumnStyle = useMemo(
+    () =>
+      ({
+        ["--graph-col-width" as string]: `${graphColumnWidth}px`,
+        ["--branch-col-width" as string]: `${branchColumnWidth}px`,
+      }) as CSSProperties,
+    [branchColumnWidth, graphColumnWidth],
   );
 
   useEffect(() => {
@@ -79,9 +110,37 @@ export function CommitGraph({
     };
   }, [contextMenu]);
 
+  useEffect(() => {
+    if (!contextMenu || !contextMenuRef.current) {
+      return;
+    }
+
+    const bounds = contextMenuRef.current.getBoundingClientRect();
+    const maxX = Math.max(8, window.innerWidth - bounds.width - 8);
+    const maxY = Math.max(8, window.innerHeight - bounds.height - 8);
+    const clampedX = Math.min(Math.max(8, contextMenu.x), maxX);
+    const clampedY = Math.min(Math.max(8, contextMenu.y), maxY);
+
+    if (clampedX === contextMenu.x && clampedY === contextMenu.y) {
+      return;
+    }
+
+    setContextMenu((current) =>
+      current
+        ? {
+            ...current,
+            x: clampedX,
+            y: clampedY,
+          }
+        : current,
+    );
+  }, [contextMenu]);
+
+  const branchToCheckout = contextMenu?.row.local_ref_names[0] ?? null;
+
   return (
     <>
-      <div className="historyTableHeader historyTableHeader--tree">
+      <div className="historyTableHeader historyTableHeader--tree" style={treeColumnStyle}>
         <span>Branch / Tag</span>
         <span>Graph</span>
         <span>Commit Message</span>
@@ -91,6 +150,7 @@ export function CommitGraph({
 
       <div
         className="historyTable historyTreeTable"
+        style={treeColumnStyle}
         onScroll={(event) => {
           if (!onLoadMore || !canLoadMore || loadingMore) {
             return;
@@ -102,38 +162,50 @@ export function CommitGraph({
           }
         }}
       >
-        {rows.map((row) => (
+        {rows.map((row, rowIndex) => (
           <div
             key={`${row.entry.full_hash}-${row.entry.subject}`}
             className={`historyRow historyRow--tree ${
               selectedCommitHash === row.entry.hash ? "isSelected" : ""
-            }`}
+            } ${row.has_stale_ref ? "hasStaleRef" : ""} ${row.has_live_ref ? "hasLiveRef" : ""}`}
+            style={{
+              ["--row-accent" as string]: laneColor(row.node_color_index),
+            }}
             role="button"
             tabIndex={0}
             onClick={() => onSelectCommit(row.entry.hash)}
             onKeyDown={(event) => handleRowKey(event, row.entry.hash, onSelectCommit)}
           >
             <div className="graphBranchCell">
-              {prioritizedRefs(row.refs).map((ref) => (
-                <span
-                  key={`${row.entry.full_hash}-branch-${ref.kind}-${ref.name}-${String(ref.current)}`}
-                  className={`historyRef historyRef--${ref.kind} ${ref.current ? "isCurrent" : ""}`}
-                >
-                  {refLabel(ref)}
-                </span>
-              ))}
+              {prioritizedRefs(row.refs).map((ref) => {
+                const isStaleRef = row.stale_ref_names.includes(ref.name);
+                return (
+                  <span
+                    key={`${row.entry.full_hash}-branch-${ref.kind}-${ref.name}-${String(ref.current)}`}
+                    className={`historyRef historyRef--${ref.kind} ${ref.current ? "isCurrent" : ""} ${
+                      isStaleRef ? "isStale" : ""
+                    }`}
+                    title={isStaleRef ? `${refLabel(ref)} · branch is behind upstream` : refLabel(ref)}
+                  >
+                    {refLabel(ref)}
+                  </span>
+                );
+              })}
             </div>
 
             <GraphTreeCell
               row={row}
-              maxLaneCount={maxLaneCount}
+              rowIndex={rowIndex}
+              graphWidth={graphWidth}
+              laneOffset={leftGhostLaneCount}
+              ghostBranchLanes={ghostBranchLanes}
               onOpenMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
                 setContextMenu({
                   row,
-                  x: event.clientX,
-                  y: event.clientY,
+                  x: event.clientX + 6,
+                  y: event.clientY + 6,
                 });
               }}
             />
@@ -166,10 +238,25 @@ export function CommitGraph({
 
       {contextMenu ? (
         <div
+          ref={contextMenuRef}
           className="commitContextMenu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
         >
+          <div className="commitContextMenuTitle">{contextMenu.row.entry.subject}</div>
+          <div className="commitContextMenuMeta">{contextMenu.row.entry.hash}</div>
+          {branchToCheckout && onCheckoutBranch ? (
+            <button
+              type="button"
+              className="commitContextMenuItem"
+              onClick={() => {
+                onCheckoutBranch(branchToCheckout);
+                setContextMenu(null);
+              }}
+            >
+              Checkout branch {branchToCheckout}
+            </button>
+          ) : null}
           <button
             type="button"
             className="commitContextMenuItem"
@@ -194,7 +281,7 @@ export function CommitGraph({
             type="button"
             className="commitContextMenuItem"
             onClick={() => {
-              void navigator.clipboard.writeText(contextMenu.row.entry.full_hash);
+              void navigator.clipboard.writeText(contextMenu.row.entry.full_hash).catch(() => undefined);
               setContextMenu(null);
             }}
           >
@@ -221,17 +308,24 @@ export function CommitGraph({
 
 function GraphTreeCell({
   row,
-  maxLaneCount,
+  rowIndex,
+  graphWidth,
+  laneOffset,
+  ghostBranchLanes,
   onOpenMenu,
 }: {
   row: GraphLayoutRow;
-  maxLaneCount: number;
+  rowIndex: number;
+  graphWidth: number;
+  laneOffset: number;
+  ghostBranchLanes: GhostBranchLane[];
   onOpenMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
-  const width = maxLaneCount * graphMetrics.laneStep + 20;
+  const width = graphWidth;
   const centerY = graphMetrics.rowHeight / 2;
-  const nodeX = laneCenter(row.lane);
-  const transitions = [...row.transitions].sort((left, right) => transitionPriority(left) - transitionPriority(right));
+  const nodeX = laneCenter(row.lane, laneOffset);
+  const transitions = [...row.transitions].sort(compareTransitions);
+  const activeGhostLanes = ghostBranchLanes.filter((lane) => rowIndex <= lane.tip_row);
 
   return (
     <div className="graphTreeCell" style={{ width }}>
@@ -242,20 +336,79 @@ function GraphTreeCell({
         viewBox={`0 -2 ${width} ${graphMetrics.rowHeight + 4}`}
         aria-hidden="true"
       >
+        {activeGhostLanes.map((ghostLane) => {
+          const ghostX = laneCenter(ghostLane.lane_slot, 0);
+          const tipX = laneCenter(ghostLane.tip_lane, laneOffset);
+          const isTipRow = rowIndex === ghostLane.tip_row;
+
+          return (
+            <g key={`ghost-${ghostLane.id}-${row.entry.full_hash}`}>
+              <line
+                x1={ghostX}
+                x2={ghostX}
+                y1={-2}
+                y2={graphMetrics.rowHeight + 2}
+                className="graphTreeLine isPassive isStale isGhostLane"
+                stroke={ghostLane.color}
+              />
+              {rowIndex === 0 ? (
+                <circle
+                  cx={ghostX}
+                  cy={-1}
+                  r={4}
+                  className="graphTreeTopMarker isStale"
+                  stroke={ghostLane.color}
+                  fill="rgba(9, 14, 14, 0.98)"
+                />
+              ) : null}
+              {isTipRow && Math.abs(tipX - ghostX) > 1 ? (
+                <path
+                  d={ghostLaneJoinPath(ghostX, tipX, centerY)}
+                  className="graphTreeCurve isCarry isStale isGhostLane"
+                  stroke={ghostLane.color}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+
         {row.has_incoming ? (
           <line
             x1={nodeX}
             x2={nodeX}
             y1={-2}
             y2={centerY}
-            className="graphTreeLine isActive"
+            className={classNames(
+              "graphTreeLine",
+              "isActive",
+              row.node_line_style === "stale" ? "isStale" : "",
+            )}
             stroke={laneColor(row.node_color_index)}
           />
+        ) : row.has_stale_ref ? (
+          <>
+            <line
+              x1={nodeX}
+              x2={nodeX}
+              y1={-2}
+              y2={centerY}
+              className="graphTreeLine isPassive isStale"
+              stroke={laneColor(row.node_color_index)}
+            />
+            <circle
+              cx={nodeX}
+              cy={-1}
+              r={4.2}
+              className="graphTreeTopMarker isStale"
+              stroke={laneColor(row.node_color_index)}
+              fill="rgba(9, 14, 14, 0.98)"
+            />
+          </>
         ) : null}
 
         {transitions.map((transition) => {
-          const startX = laneCenter(transition.from_lane);
-          const endX = laneCenter(transition.to_lane);
+          const startX = laneCenter(transition.from_lane, laneOffset);
+          const endX = laneCenter(transition.to_lane, laneOffset);
           const stroke = laneColor(transition.color_index);
 
           if (transition.kind === "carry") {
@@ -267,7 +420,11 @@ function GraphTreeCell({
                   x2={endX}
                   y1={-2}
                   y2={graphMetrics.rowHeight + 2}
-                  className="graphTreeLine isPassive"
+                  className={classNames(
+                    "graphTreeLine",
+                    "isPassive",
+                    transition.line_style === "stale" ? "isStale" : "",
+                  )}
                   stroke={stroke}
                 />
               );
@@ -276,8 +433,12 @@ function GraphTreeCell({
             return (
               <path
                 key={`carry-${row.entry.full_hash}-${transition.hash}`}
-                d={`M ${startX} -2 L ${startX} ${centerY} L ${endX} ${centerY} L ${endX} ${graphMetrics.rowHeight + 2}`}
-                className="graphTreeCurve isCarry"
+                d={curvedTransitionPath(startX, endX, -2, graphMetrics.rowHeight + 2)}
+                className={classNames(
+                  "graphTreeCurve",
+                  "isCarry",
+                  transition.line_style === "stale" ? "isStale" : "",
+                )}
                 stroke={stroke}
               />
             );
@@ -291,7 +452,11 @@ function GraphTreeCell({
                 x2={nodeX}
                 y1={centerY}
                 y2={graphMetrics.rowHeight + 2}
-                className={`graphTreeLine ${transition.kind === "primary" ? "isActive" : "isMerge"}`}
+                className={classNames(
+                  "graphTreeLine",
+                  transition.kind === "primary" ? "isActive" : "isMerge",
+                  transition.line_style === "stale" ? "isStale" : "",
+                )}
                 stroke={stroke}
               />
             );
@@ -300,8 +465,12 @@ function GraphTreeCell({
           return (
             <path
               key={`${transition.kind}-${row.entry.full_hash}-${transition.hash}`}
-              d={`M ${nodeX} ${centerY} L ${endX} ${centerY} L ${endX} ${graphMetrics.rowHeight + 2}`}
-              className={`graphTreeCurve ${transition.kind === "primary" ? "isPrimary" : "isMerge"}`}
+              d={curvedTransitionPath(nodeX, endX, centerY, graphMetrics.rowHeight + 2)}
+              className={classNames(
+                "graphTreeCurve",
+                transition.kind === "primary" ? "isPrimary" : "isMerge",
+                transition.line_style === "stale" ? "isStale" : "",
+              )}
               stroke={stroke}
             />
           );
@@ -310,43 +479,221 @@ function GraphTreeCell({
 
       <button
         type="button"
-        className="graphTreeNodeButton"
+        className={classNames("graphTreeNodeButton", row.has_stale_ref ? "isStale" : "")}
         style={{
           left: nodeX - graphMetrics.nodeSize / 2,
           top: centerY - graphMetrics.nodeSize / 2,
           ["--node-accent" as string]: laneColor(row.node_color_index),
-          ["--node-accent-soft" as string]: laneColor(row.node_color_index),
-          ["--node-fill" as string]: avatarBackground(row.entry.author, row.entry.author_email),
         }}
         onContextMenu={onOpenMenu}
         onClick={(event) => event.stopPropagation()}
         title={`${row.entry.hash} · ${row.entry.subject}`}
       >
-        {avatarInitials(row.entry.author).slice(0, 1)}
+        <span className={classNames("graphTreeNodeCore", row.has_stale_ref ? "isStale" : "")} />
       </button>
     </div>
   );
 }
 
-function laneCenter(index: number) {
-  return index * graphMetrics.laneStep + 10;
+function laneCenter(index: number, laneOffset = 0) {
+  return (index + laneOffset) * graphMetrics.laneStep + 10;
 }
 
 function laneColor(index: number) {
   return lanePalette[index % lanePalette.length];
 }
 
+function classNames(...values: Array<string | undefined | false>) {
+  return values.filter(Boolean).join(" ");
+}
+
+function withAlpha(hexColor: string, alpha: number) {
+  const hex = hexColor.replace("#", "");
+  if (hex.length !== 6) {
+    return hexColor;
+  }
+  const red = Number.parseInt(hex.slice(0, 2), 16);
+  const green = Number.parseInt(hex.slice(2, 4), 16);
+  const blue = Number.parseInt(hex.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
+function curvedTransitionPath(startX: number, endX: number, startY: number, endY: number) {
+  const cx1 = startX * 0.1 + endX * 0.9;
+  const cy1 = startY * 0.6 + endY * 0.4;
+  const cx2 = startX * 0.03 + endX * 0.97;
+  const cy2 = startY * 0.4 + endY * 0.6;
+  return `M ${startX} ${startY} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${endX} ${endY}`;
+}
+
+function ghostLaneJoinPath(startX: number, endX: number, y: number) {
+  const cx1 = startX * 0.1 + endX * 0.9;
+  const cy1 = y;
+  const cx2 = startX * 0.03 + endX * 0.97;
+  const cy2 = y;
+  return `M ${startX} ${y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${endX} ${y}`;
+}
+
 function transitionPriority(transition: GraphLayoutRow["transitions"][number]) {
   switch (transition.kind) {
     case "carry":
       return 0;
-    case "primary":
-      return 1;
     case "merge":
+      return 1;
+    case "primary":
       return 2;
     default:
       return 3;
   }
+}
+
+function compareTransitions(
+  left: GraphLayoutRow["transitions"][number],
+  right: GraphLayoutRow["transitions"][number],
+) {
+  const priorityDiff = transitionPriority(left) - transitionPriority(right);
+  if (priorityDiff !== 0) {
+    return priorityDiff;
+  }
+
+  const spanDiff =
+    Math.abs(right.to_lane - right.from_lane) - Math.abs(left.to_lane - left.from_lane);
+  if (spanDiff !== 0) {
+    return spanDiff;
+  }
+
+  const targetDiff = left.to_lane - right.to_lane;
+  if (targetDiff !== 0) {
+    return targetDiff;
+  }
+
+  return left.from_lane - right.from_lane;
+}
+
+function maxLaneCountForRows(rows: GraphLayoutRow[], laneOffset: number) {
+  return Math.max(6, ...rows.map((row) => row.lane_count + laneOffset));
+}
+
+function estimateBranchColumnWidth(rows: GraphLayoutRow[]) {
+  let maxChars = 12;
+  for (const row of rows) {
+    for (const ref of prioritizedRefs(row.refs)) {
+      maxChars = Math.max(maxChars, refLabel(ref).length);
+    }
+  }
+
+  const estimated = Math.round(maxChars * 7.2 + 52);
+  return Math.max(180, Math.min(360, estimated));
+}
+
+function buildGhostBranchLanes(
+  rows: GraphLayoutRow[],
+  branches: BranchInfo[],
+  history: import("../../types").HistoryEntry[],
+): GhostBranchLane[] {
+  if (rows.length === 0 || branches.length === 0 || history.length === 0) {
+    return [];
+  }
+
+  const rowByHash = new Map<string, { rowIndex: number; lane: number; color: string }>();
+  rows.forEach((row, rowIndex) => {
+    const full = row.entry.full_hash;
+    if (full) {
+      rowByHash.set(full, {
+        rowIndex,
+        lane: row.lane,
+        color: laneColor(row.node_color_index),
+      });
+    }
+  });
+
+  const localBranches = branches;
+  const ancestryMemo = new Map<string, boolean>();
+  const parentsByHash = new Map<string, string[]>();
+  history.forEach((entry) => {
+    const full = entry.full_hash || entry.hash;
+    parentsByHash.set(full, entry.parents.filter(Boolean));
+  });
+
+  const candidates = localBranches
+    .map((branch) => {
+      const tip = rowByHash.get(branch.hash);
+      if (!tip || branch.head || tip.rowIndex <= 0) {
+        return null;
+      }
+
+      const hasDescendantBranch = localBranches.some((other) => {
+        if (other.name === branch.name) {
+          return false;
+        }
+        const otherTip = rowByHash.get(other.hash);
+        if (!otherTip || otherTip.rowIndex >= tip.rowIndex) {
+          return false;
+        }
+        return isAncestorOf(branch.hash, other.hash, parentsByHash, ancestryMemo);
+      });
+
+      if (!hasDescendantBranch) {
+        return null;
+      }
+
+      return {
+        id: `${branch.name}:${branch.hash}`,
+        branch_name: branch.name,
+        color: tip.color,
+        tip_row: tip.rowIndex,
+        tip_lane: tip.lane,
+      };
+    })
+    .filter((lane): lane is Omit<GhostBranchLane, "lane_slot"> => lane != null)
+    .sort((left, right) => right.tip_row - left.tip_row);
+
+  return candidates.map((lane, index) => ({
+    ...lane,
+    lane_slot: index,
+  }));
+}
+
+function isAncestorOf(
+  ancestorHash: string,
+  descendantHash: string,
+  parentsByHash: Map<string, string[]>,
+  memo: Map<string, boolean>,
+) {
+  if (ancestorHash === descendantHash) {
+    return true;
+  }
+
+  const cacheKey = `${ancestorHash}|${descendantHash}`;
+  const cached = memo.get(cacheKey);
+  if (cached != null) {
+    return cached;
+  }
+
+  const visited = new Set<string>();
+  const stack = [descendantHash];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || visited.has(current)) {
+      continue;
+    }
+    visited.add(current);
+
+    const parents = parentsByHash.get(current) ?? [];
+    for (const parent of parents) {
+      if (parent === ancestorHash) {
+        memo.set(cacheKey, true);
+        return true;
+      }
+      if (!visited.has(parent)) {
+        stack.push(parent);
+      }
+    }
+  }
+
+  memo.set(cacheKey, false);
+  return false;
 }
 
 function prioritizedRefs(refs: HistoryRef[]) {

@@ -140,6 +140,44 @@ impl Store {
         true
     }
 
+    pub(crate) fn reorder_repo_tab(
+        &mut self,
+        profile_id: &str,
+        dragged_tab_id: &str,
+        target_tab_id: Option<&str>,
+        place_after: bool,
+    ) -> Result<()> {
+        let profile_idx = self.profile_index(profile_id)?;
+        let profile = &mut self.persisted.profiles[profile_idx];
+
+        let Some(from_index) = profile.tabs.iter().position(|tab| tab.id == dragged_tab_id) else {
+            return Err(anyhow!("Tab {dragged_tab_id} was not found"));
+        };
+
+        let tab = profile.tabs.remove(from_index);
+
+        let insert_index = match target_tab_id {
+            Some(target_id) => {
+                let Some(target_index) = profile.tabs.iter().position(|tab| tab.id == target_id)
+                else {
+                    profile.tabs.insert(from_index.min(profile.tabs.len()), tab);
+                    return Err(anyhow!("Tab {target_id} was not found"));
+                };
+                if place_after {
+                    target_index + 1
+                } else {
+                    target_index
+                }
+            }
+            None => profile.tabs.len(),
+        };
+
+        profile
+            .tabs
+            .insert(insert_index.min(profile.tabs.len()), tab);
+        Ok(())
+    }
+
     fn touch_recent_repo(&mut self, repo_path: &str) {
         let recent = RecentRepo {
             name: repo_name_from_path(repo_path),

@@ -249,8 +249,11 @@ pub async fn delete_profile(
 
     store.persisted.profiles.remove(profile_idx);
     if was_active {
-        store.persisted.active_profile_id =
-            store.persisted.profiles.first().map(|profile| profile.id.clone());
+        store.persisted.active_profile_id = store
+            .persisted
+            .profiles
+            .first()
+            .map(|profile| profile.id.clone());
     }
 
     store.save().map_err(|error| error.to_string())?;

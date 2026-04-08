@@ -409,10 +409,11 @@ export function ImportSettingsSection({
                                 <div className="importProfileIntegrations">
                                   <span className="importDetailLabel">Integrations:</span>
                                   <div className="importIntegrationList">
-                                    {profile.integrations.map(([provider, baseUrl, username], idx) => (
+                                    {profile.integrations.map(([provider, baseUrl, username, accessToken], idx) => (
                                       <span key={idx} className="importIntegrationTag" title={baseUrl || undefined}>
                                         {integrationLabels[provider] || provider}
                                         {username && <span className="importIntegrationUser">@{username}</span>}
+                                        {accessToken && <span className="importIntegrationToken">✓ token</span>}
                                       </span>
                                     ))}
                                   </div>

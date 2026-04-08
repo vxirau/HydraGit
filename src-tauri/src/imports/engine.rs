@@ -1,4 +1,7 @@
-use crate::models::{default_integrations, GitHost, IntegrationProvider, PersistedState, Profile, ProviderIntegration};
+use crate::models::{
+    default_integrations, GitHost, IntegrationProvider, PersistedState, Profile,
+    ProviderIntegration,
+};
 use crate::state::{normalize_repo_path, AppState, Store};
 use crate::{APP_AUTHOR, APP_ORG};
 use anyhow::Result;
@@ -93,7 +96,9 @@ fn import_sources() -> Vec<Box<dyn ImportSource>> {
 }
 
 fn find_import_source(key: &str) -> Option<Box<dyn ImportSource>> {
-    import_sources().into_iter().find(|source| source.key() == key)
+    import_sources()
+        .into_iter()
+        .find(|source| source.key() == key)
 }
 
 pub fn list_import_sources() -> Vec<ImportSourceInfo> {
@@ -148,7 +153,9 @@ pub async fn apply_imports(
         imported_tabs += result.imported_tabs;
         skipped_paths.extend(result.skipped_paths.iter().cloned());
 
-        if result.imported_profiles > 0 || result.imported_tabs > 0 || !result.skipped_paths.is_empty()
+        if result.imported_profiles > 0
+            || result.imported_tabs > 0
+            || !result.skipped_paths.is_empty()
         {
             results.push(ImportResultSummary {
                 source_key: result.source_key,
@@ -187,7 +194,11 @@ fn apply_single_import(
     let mut imported_tabs = 0usize;
     let mut skipped_paths = Vec::new();
 
-    for imported in input.profiles.into_iter().filter(|profile| profile.selected) {
+    for imported in input
+        .profiles
+        .into_iter()
+        .filter(|profile| profile.selected)
+    {
         let selected_repo_paths = imported
             .repos
             .into_iter()

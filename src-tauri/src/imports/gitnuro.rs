@@ -47,12 +47,7 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
         &db_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .with_context(|| {
-        format!(
-            "Unable to open Gitnuro database at {}",
-            db_path.display()
-        )
-    })?;
+    .with_context(|| format!("Unable to open Gitnuro database at {}", db_path.display()))?;
 
     let mut repo_paths = Vec::new();
     let mut seen = HashSet::new();
@@ -130,10 +125,7 @@ fn database_path(home_dir: &Path) -> std::path::PathBuf {
     home_dir.join(".config").join("Gitnuro").join("gitnuro.db")
 }
 
-fn read_paths_from_table(
-    connection: &rusqlite::Connection,
-    table: &str,
-) -> Result<Vec<String>> {
+fn read_paths_from_table(connection: &rusqlite::Connection, table: &str) -> Result<Vec<String>> {
     // Guard against SQL injection — only allow known table names
     if !matches!(table, "recent_repositories" | "tabs" | "app_tabs") {
         anyhow::bail!("Unknown table name");
@@ -156,7 +148,8 @@ fn infer_host_from_repos(repo_paths: &[String]) -> (GitHost, String) {
     let mut counts: HashMap<(GitHost, String), usize> = HashMap::new();
 
     for path in repo_paths {
-        if let Ok(Some(url)) = crate::git::utils::read_repo_config_value(path, "remote.origin.url") {
+        if let Ok(Some(url)) = crate::git::utils::read_repo_config_value(path, "remote.origin.url")
+        {
             let (host, domain) = parse_remote_url_host(&url);
             *counts.entry((host, domain)).or_insert(0) += 1;
         }

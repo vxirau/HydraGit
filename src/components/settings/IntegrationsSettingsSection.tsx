@@ -164,7 +164,6 @@ export function IntegrationsSettingsSection({
                     }
                     placeholder="Paste a token for this provider"
                   />
-                  <small>Stored locally for now.</small>
                 </label>
               </div>
             </>

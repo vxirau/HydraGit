@@ -14,6 +14,8 @@ import { AppTopChrome } from "./components/shell/AppTopChrome";
 import { AppWorkspace } from "./components/shell/AppWorkspace";
 import { SettingsModal } from "./components/settings/SettingsModal";
 import { useEscapeBackNavigation } from "./hooks/useEscapeBackNavigation";
+import { useToast } from "./hooks/useToast";
+import { ToastContainer } from "./components/shared/Toast";
 import type {
   AppPreferences,
   BatchImportResult,
@@ -127,6 +129,7 @@ function App() {
   const [loadingCommitHash, setLoadingCommitHash] = useState<string | null>(null);
   const [repoLoadingOverlay, setRepoLoadingOverlay] = useState<RepoLoadingOverlayState | null>(null);
   const repoLoadingTimeoutRef = useRef<number | null>(null);
+  const { toasts, removeToast, toast } = useToast();
 
   const deferredCommitSearch = useDeferredValue(commitSearch.trim().toLowerCase());
 
@@ -397,12 +400,12 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      setStatus(`Created profile ${input.name}`);
+      toast.success(`Created profile "${input.name}"`);
       setProfileForm(defaultProfileForm);
       setShowProfileModal(false);
       setShowNewTabHub(true);
     } catch (error) {
-      setStatus(renderError("Failed to create profile", error));
+      toast.error(renderError("Failed to create profile", error));
     } finally {
       setSavingProfiles(false);
     }
@@ -429,9 +432,9 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      setStatus(`Updated profile ${input.name}`);
+      toast.success(`Updated profile "${input.name}"`);
     } catch (error) {
-      setStatus(renderError("Failed to update profile", error));
+      toast.error(renderError("Failed to update profile", error));
     } finally {
       setSavingProfiles(false);
     }
@@ -458,9 +461,9 @@ function App() {
         });
         setShowNewTabHub(shouldOpenNewTabHub(nextState, nextState.active_profile_id));
       });
-      setStatus(`Deleted profile ${profile.name}`);
+      toast.success(`Deleted profile "${profile.name}"`);
     } catch (error) {
-      setStatus(renderError("Failed to delete profile", error));
+      toast.error(renderError("Failed to delete profile", error));
     } finally {
       setSavingProfiles(false);
     }
@@ -475,9 +478,9 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      setStatus("Updated SSH settings");
+      toast.success("Updated SSH settings");
     } catch (error) {
-      setStatus(renderError("Failed to update SSH settings", error));
+      toast.error(renderError("Failed to update SSH settings", error));
     } finally {
       setSavingSsh(false);
     }
@@ -490,9 +493,9 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      setStatus("Generated a new SSH keypair for the active profile");
+      toast.success("Generated new SSH keypair");
     } catch (error) {
-      setStatus(renderError("Failed to generate SSH keypair", error));
+      toast.error(renderError("Failed to generate SSH keypair", error));
     } finally {
       setSavingSsh(false);
     }
@@ -507,9 +510,9 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      setStatus(`Updated ${input.provider} integration`);
+      toast.success(`Updated ${input.provider} integration`);
     } catch (error) {
-      setStatus(renderError("Failed to update integration", error));
+      toast.error(renderError("Failed to update integration", error));
     } finally {
       setSavingIntegrations(false);
     }
@@ -524,9 +527,9 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      setStatus(`Disconnected ${provider} integration`);
+      toast.success(`Disconnected ${provider} integration`);
     } catch (error) {
-      setStatus(renderError("Failed to disconnect integration", error));
+      toast.error(renderError("Failed to disconnect integration", error));
     } finally {
       setSavingIntegrations(false);
     }
@@ -695,11 +698,11 @@ function App() {
       setShowSettingsModal(false);
       const skippedLabel =
         result.skipped_paths.length > 0 ? `, ${result.skipped_paths.length} skipped` : "";
-      setStatus(
+      toast.success(
         `Imported ${result.imported_profiles} profiles and ${result.imported_tabs} repositories from ${result.results.length} sources${skippedLabel}`,
       );
     } catch (error) {
-      setStatus(renderError("Import failed", error));
+      toast.error(renderError("Import failed", error));
     } finally {
       setApplyingImports(false);
     }
@@ -714,9 +717,9 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      setStatus("Updated user preferences");
+      toast.success("Preferences saved");
     } catch (error) {
-      setStatus(renderError("Failed to update preferences", error));
+      toast.error(renderError("Failed to update preferences", error));
     } finally {
       setSavingPreferences(false);
     }
@@ -736,9 +739,9 @@ function App() {
         setCommitDetails({});
       });
       setShowSettingsModal(false);
-      setStatus("Reset all HydraGit data");
+      toast.success("Reset all HydraGit data");
     } catch (error) {
-      setStatus(renderError("Failed to reset HydraGit data", error));
+      toast.error(renderError("Failed to reset HydraGit data", error));
     } finally {
       setResettingData(false);
     }
@@ -851,6 +854,19 @@ function App() {
     }
   }
 
+  async function reorderTab(draggedTabId: string, targetTabId: string | null, placeAfter: boolean) {
+    const profile = activeProfile;
+    if (!profile || draggedTabId === targetTabId) {
+      return;
+    }
+
+    await mutateState(
+      "reorder_tab",
+      { profileId: profile.id, draggedTabId, targetTabId, placeAfter },
+      "Reordered tabs",
+    );
+  }
+
   async function runRepoMutation(
     command: string,
     payload: Record<string, unknown>,
@@ -874,9 +890,9 @@ function App() {
           [tab.id]: snapshot,
         }));
       });
-      setStatus(successLabel);
+      toast.success(successLabel);
     } catch (error) {
-      setStatus(renderError("Git operation failed", error));
+      toast.error(renderError("Git operation failed", error));
     }
   }
 
@@ -915,9 +931,9 @@ function App() {
           }));
         });
       }
-      setStatus(successLabel);
+      toast.success(successLabel);
     } catch (error) {
-      setStatus(renderError("Git operation failed", error));
+      toast.error(renderError("Git operation failed", error));
     }
   }
 
@@ -1116,6 +1132,9 @@ function App() {
         }}
         onCloseTab={(tabId) => {
           void closeTab(tabId);
+        }}
+        onReorderTab={(draggedTabId, targetTabId, placeAfter) => {
+          void reorderTab(draggedTabId, targetTabId, placeAfter);
         }}
         onOpenNewTab={() => setShowNewTabHub(true)}
       />
@@ -1365,6 +1384,8 @@ function App() {
         onApplyConflictChoice={applyConflictChoice}
         onUpdateConflictResult={updateConflictResult}
       />
+
+      <ToastContainer toasts={toasts} onRemove={removeToast} />
     </div>
   );
 }

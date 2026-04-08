@@ -18,12 +18,19 @@ pub fn checkout_branch(
     };
 
     let reference = repo.find_reference(&ref_name)?;
-    let commit = repo.find_commit(reference.target().ok_or_else(|| anyhow!("No branch target"))?)?;
+    let commit = repo.find_commit(
+        reference
+            .target()
+            .ok_or_else(|| anyhow!("No branch target"))?,
+    )?;
 
     // Checkout the tree
     let tree = commit.tree()?;
     let tree_object = tree.as_object();
-    repo.checkout_tree(tree_object, Some(git2::build::CheckoutBuilder::new().force()))?;
+    repo.checkout_tree(
+        tree_object,
+        Some(git2::build::CheckoutBuilder::new().force()),
+    )?;
 
     // Move HEAD to the branch
     repo.set_head(&ref_name)?;
@@ -41,18 +48,26 @@ pub fn create_branch(
     let repo = Repository::open(path)?;
 
     // Get the start point commit
-    let start_ref = start_point.filter(|s| !s.trim().is_empty()).unwrap_or("HEAD");
+    let start_ref = start_point
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("HEAD");
     let object = repo.revparse_single(start_ref)?;
     let commit = object.peel_to_commit()?;
 
     // Create the branch
     let new_branch = repo.branch(branch, &commit, false)?;
-    let branch_ref = new_branch.get().name().ok_or_else(|| anyhow!("Invalid branch name"))?;
+    let branch_ref = new_branch
+        .get()
+        .name()
+        .ok_or_else(|| anyhow!("Invalid branch name"))?;
 
     // Checkout the new branch
     let tree = commit.tree()?;
     let tree_object = tree.as_object();
-    repo.checkout_tree(tree_object, Some(git2::build::CheckoutBuilder::new().force()))?;
+    repo.checkout_tree(
+        tree_object,
+        Some(git2::build::CheckoutBuilder::new().force()),
+    )?;
     repo.set_head(branch_ref)?;
 
     super::history::load_snapshot(path, options)
@@ -73,7 +88,10 @@ pub fn checkout_commit(
     // Checkout the tree (detached HEAD)
     let tree = commit.tree()?;
     let tree_object = tree.as_object();
-    repo.checkout_tree(tree_object, Some(git2::build::CheckoutBuilder::new().force()))?;
+    repo.checkout_tree(
+        tree_object,
+        Some(git2::build::CheckoutBuilder::new().force()),
+    )?;
 
     // Set detached HEAD
     repo.set_head_detached(commit.id())?;

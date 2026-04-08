@@ -10,8 +10,8 @@ pub use profiles::{
     select_profile, update_integration, update_profile, update_profile_ssh,
 };
 pub use repos::{
-    checkout_branch, checkout_commit, close_tab, clone_repo, commit_changes, create_branch,
+    checkout_branch, checkout_commit, clone_repo, close_tab, commit_changes, create_branch,
     fetch_repo, init_repo, load_commit_details, load_conflict_file, load_repo_snapshot, open_repo,
-    pull_repo, push_repo, resolve_conflict_side, save_conflict_resolution, select_tab,
+    pull_repo, push_repo, reorder_tab, resolve_conflict_side, save_conflict_resolution, select_tab,
     stage_all_changes, stage_file_change, unstage_file_change,
 };

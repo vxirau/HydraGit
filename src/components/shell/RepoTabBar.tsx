@@ -1,6 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
 import type { RepoTab } from "../../types";
 import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
+
+type DropPlacement = "before" | "after";
 
 interface RepoTabBarProps {
   tabs: RepoTab[];
@@ -8,6 +10,7 @@ interface RepoTabBarProps {
   newTabActive: boolean;
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
+  onReorderTab: (draggedTabId: string, targetTabId: string | null, placeAfter: boolean) => void;
   onOpenNewTab: () => void;
 }
 
@@ -17,9 +20,12 @@ export function RepoTabBar({
   newTabActive,
   onSelectTab,
   onCloseTab,
+  onReorderTab,
   onOpenNewTab,
 }: RepoTabBarProps) {
   const [tabQuery, setTabQuery] = useState("");
+  const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ tabId: string | null; placement: DropPlacement } | null>(null);
   const detailsRef = useRef<HTMLDetailsElement>(null);
   useDismissibleDetails(detailsRef, () => setTabQuery(""));
   const normalizedQuery = tabQuery.trim().toLowerCase();
@@ -41,13 +47,81 @@ export function RepoTabBar({
     setTabQuery("");
   }
 
+  function clearDragState() {
+    setDraggedTabId(null);
+    setDropTarget(null);
+  }
+
+  function resolvePlacement(event: DragEvent<HTMLElement>): DropPlacement {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return event.clientX - bounds.left > bounds.width / 2 ? "after" : "before";
+  }
+
+  function handleTabDrop(event: DragEvent<HTMLElement>, targetTabId: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!draggedTabId || draggedTabId === targetTabId) {
+      clearDragState();
+      return;
+    }
+
+    const placement = resolvePlacement(event);
+    onReorderTab(draggedTabId, targetTabId, placement === "after");
+    clearDragState();
+  }
+
   return (
     <section className="repoRail">
-      <div className="repoTabs">
+      <div
+        className="repoTabs"
+        onDragOver={(event) => {
+          if (!draggedTabId || tabs.length === 0) {
+            return;
+          }
+          event.preventDefault();
+          if (event.target === event.currentTarget) {
+            setDropTarget({ tabId: null, placement: "after" });
+          }
+        }}
+        onDrop={(event) => {
+          if (!draggedTabId) {
+            return;
+          }
+          event.preventDefault();
+          onReorderTab(draggedTabId, null, true);
+          clearDragState();
+        }}
+      >
         {tabs.map((tab) => (
-          <div key={tab.id} className={`repoTab ${tab.id === activeTabId && !newTabActive ? "isActive" : ""}`}>
+          <div
+            key={tab.id}
+            className={[
+              "repoTab",
+              tab.id === activeTabId && !newTabActive ? "isActive" : "",
+              draggedTabId === tab.id ? "isDragging" : "",
+              dropTarget?.tabId === tab.id && dropTarget.placement === "before" ? "isDropBefore" : "",
+              dropTarget?.tabId === tab.id && dropTarget.placement === "after" ? "isDropAfter" : "",
+            ].filter(Boolean).join(" ")}
+            onDragOver={(event) => {
+              if (!draggedTabId || draggedTabId === tab.id) {
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              setDropTarget({ tabId: tab.id, placement: resolvePlacement(event) });
+            }}
+            onDrop={(event) => handleTabDrop(event, tab.id)}
+          >
             <button
               className="repoTabButton"
+              draggable
+              onDragStart={(event) => {
+                setDraggedTabId(tab.id);
+                setDropTarget({ tabId: tab.id, placement: "after" });
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", tab.id);
+              }}
+              onDragEnd={clearDragState}
               onClick={() => onSelectTab(tab.id)}
               title={tab.path}
             >
@@ -58,6 +132,7 @@ export function RepoTabBar({
             </button>
             <button
               className="repoTabClose"
+              onDragStart={(event) => event.preventDefault()}
               onClick={() => onCloseTab(tab.id)}
               title={`Close ${tab.name}`}
               aria-label={`Close ${tab.name}`}
@@ -67,7 +142,7 @@ export function RepoTabBar({
           </div>
         ))}
         <button
-          className={`repoNewTab ${newTabActive ? "isActive" : ""}`}
+          className={`repoNewTab ${newTabActive ? "isActive" : ""} ${dropTarget?.tabId == null && draggedTabId ? "isDropAfter" : ""}`}
           onClick={onOpenNewTab}
           aria-label="Open new tab"
           title="New Tab"
@@ -75,7 +150,8 @@ export function RepoTabBar({
           <PlusIcon />
         </button>
       </div>
-      <details ref={detailsRef} className="repoTabMenu">
+      <div className="repoTabMenuWrapper">
+        <details ref={detailsRef} className="repoTabMenu">
         <summary className="repoTabMenuTrigger" aria-label="Search open tabs" title="Open tab list">
           <ChevronDownIcon />
         </summary>
@@ -129,6 +205,7 @@ export function RepoTabBar({
           </div>
         </div>
       </details>
+      </div>
     </section>
   );
 }

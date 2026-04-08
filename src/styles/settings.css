@@ -700,6 +700,13 @@
   font-weight: 400;
 }
 
+.importIntegrationToken {
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 500;
+  margin-left: 0.25rem;
+}
+
 .importRepoDetailedList {
   display: grid;
   align-content: start;

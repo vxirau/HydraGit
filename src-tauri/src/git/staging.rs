@@ -41,7 +41,7 @@ pub fn unstage_file(
     let head_tree = head_commit.tree()?;
     let mut index = repo.index()?;
     let file_path = Path::new(file);
-    
+
     // Get the entry from HEAD tree and convert to index entry
     if let Ok(tree_entry) = head_tree.get_path(file_path) {
         let object = tree_entry.to_object(&repo)?;
@@ -110,7 +110,8 @@ pub fn resolve_conflict_side(
     let head = repo.head()?;
     let head_commit = repo.find_commit(head.target().ok_or_else(|| anyhow!("No HEAD commit"))?)?;
     let their_ref = repo.find_reference("MERGE_HEAD")?;
-    let their_commit = repo.find_commit(their_ref.target().ok_or_else(|| anyhow!("No MERGE_HEAD"))?)?;
+    let their_commit =
+        repo.find_commit(their_ref.target().ok_or_else(|| anyhow!("No MERGE_HEAD"))?)?;
     let file_path_obj = Path::new(file_path);
     let blob_id = match side {
         ConflictSide::Ours => {

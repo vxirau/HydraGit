@@ -341,7 +341,11 @@ fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
     }
 
     let mut refs = Vec::new();
-    for token in trimmed.split(',').map(str::trim).filter(|token| !token.is_empty()) {
+    for token in trimmed
+        .split(',')
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+    {
         if let Some((left, right)) = token.split_once(" -> ") {
             if left == "HEAD" {
                 refs.push(HistoryRef {
@@ -383,7 +387,10 @@ fn classify_ref(token: &str) -> HistoryRefKind {
         }
     } else if token.contains('/') {
         HistoryRefKind::RemoteBranch
-    } else if token.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')) {
+    } else if token
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    {
         HistoryRefKind::LocalBranch
     } else {
         HistoryRefKind::Other

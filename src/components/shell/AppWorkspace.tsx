@@ -156,8 +156,30 @@ export function AppWorkspace({
               title="Expand sidebar"
               aria-label="Expand sidebar"
             >
-              →
+              <PanelRightIcon />
             </button>
+            <div className="sidebarRailDivider" />
+            <div className="sidebarRailSection" title="Local Branches">
+              <LocalIcon />
+              <span className="sidebarRailSectionTooltip">Local</span>
+            </div>
+            <div className="sidebarRailSection" title="Remote Branches">
+              <RemoteIcon />
+              <span className="sidebarRailSectionTooltip">Remote</span>
+            </div>
+            <div className="sidebarRailSection" title="Worktrees">
+              <WorktreeIcon />
+              <span className="sidebarRailSectionTooltip">Worktrees</span>
+            </div>
+            <div className="sidebarRailDivider" />
+            <div className="sidebarRailSection" title="Cloud Patches">
+              <PatchIcon />
+              <span className="sidebarRailSectionTooltip">Patches</span>
+            </div>
+            <div className="sidebarRailSection" title="Pull Requests">
+              <PullRequestIcon />
+              <span className="sidebarRailSectionTooltip">Pull Requests</span>
+            </div>
           </aside>
         ) : (
           <aside className="sidebar leftPane">
@@ -166,6 +188,7 @@ export function AppWorkspace({
               filter={sidebarFilter}
               onFilterChange={onSidebarFilterChange}
               onCheckoutBranch={onCheckoutBranch}
+              onCreateBranch={onCreateBranch}
               onCollapse={onCollapseSidebar}
             />
           </aside>
@@ -205,6 +228,7 @@ export function AppWorkspace({
               onSelectCommit={onSelectCommit}
               onCheckoutCommit={onCheckoutCommit}
               onCreateBranchFromCommit={onCreateBranchFromCommit}
+              onCheckoutBranch={onCheckoutBranch}
               canLoadMore={canLoadMoreHistory}
               loadingMore={loadingMoreHistory}
               onLoadMore={onLoadMoreHistory}
@@ -244,5 +268,54 @@ export function AppWorkspace({
         />
       </main>
     </div>
+  );
+}
+
+function PanelRightIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 4h16v16H4V4zm2 2v12h12V6H6z" />
+      <path d="M15 4v16" />
+    </svg>
+  );
+}
+
+function LocalIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 7h14v10H5zM8 19h8" />
+    </svg>
+  );
+}
+
+function RemoteIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 18h12a3 3 0 0 0 0-6 4.5 4.5 0 0 0-8.63-1.64A4 4 0 0 0 6 18Z" />
+    </svg>
+  );
+}
+
+function WorktreeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 20V8m0 0 4 4m-4-4-4 4M8 4h8" />
+    </svg>
+  );
+}
+
+function PatchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M10 4v4M14 4v4M8 8h8l2 4-6 8-6-8 2-4Z" />
+    </svg>
+  );
+}
+
+function PullRequestIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm10 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM7 9v8m10-8-6 6m0-8 6 6" />
+    </svg>
   );
 }
