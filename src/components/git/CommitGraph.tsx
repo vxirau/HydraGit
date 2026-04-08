@@ -355,10 +355,10 @@ function GraphTreeCell({
                 <circle
                   cx={ghostX}
                   cy={-1}
-                  r={4}
+                  r={3}
                   className="graphTreeTopMarker isStale"
                   stroke={ghostLane.color}
-                  fill="rgba(9, 14, 14, 0.98)"
+                  fill="rgba(8, 12, 11, 0.95)"
                 />
               ) : null}
               {isTipRow && Math.abs(tipX - ghostX) > 1 ? (
@@ -398,10 +398,10 @@ function GraphTreeCell({
             <circle
               cx={nodeX}
               cy={-1}
-              r={4.2}
+              r={3}
               className="graphTreeTopMarker isStale"
               stroke={laneColor(row.node_color_index)}
-              fill="rgba(9, 14, 14, 0.98)"
+              fill="rgba(8, 12, 11, 0.95)"
             />
           </>
         ) : null}
@@ -505,17 +505,6 @@ function laneColor(index: number) {
 
 function classNames(...values: Array<string | undefined | false>) {
   return values.filter(Boolean).join(" ");
-}
-
-function withAlpha(hexColor: string, alpha: number) {
-  const hex = hexColor.replace("#", "");
-  if (hex.length !== 6) {
-    return hexColor;
-  }
-  const red = Number.parseInt(hex.slice(0, 2), 16);
-  const green = Number.parseInt(hex.slice(2, 4), 16);
-  const blue = Number.parseInt(hex.slice(4, 6), 16);
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
 function curvedTransitionPath(startX: number, endX: number, startY: number, endY: number) {

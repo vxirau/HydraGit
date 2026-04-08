@@ -2067,9 +2067,11 @@ select:focus {
 .historyTableHeader {
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  font-size: 0.68rem;
+  font-weight: 500;
   border-radius: 14px 14px 0 0;
+  opacity: 0.6;
 }
 
 .historyTable {
@@ -2091,7 +2093,8 @@ select:focus {
 }
 
 .historyTableHeader--tree {
-  background: rgba(255, 255, 255, 0.02);
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .historyTreeTable .historyRow {
@@ -2125,7 +2128,8 @@ select:focus {
 }
 
 .historyTreeTable .historyRow.isSelected {
-  background: rgba(101, 244, 173, 0.06);
+  background: rgba(101, 244, 173, 0.05);
+  border-left: 2px solid rgba(101, 244, 173, 0.5);
 }
 
 .historyTreeTable .historyRow.isSelected::before {
@@ -2153,14 +2157,18 @@ select:focus {
   z-index: 2;
 }
 
+.graphBranchCell:empty::after {
+  content: none;
+}
+
 .graphBranchCell::after {
   content: "";
   position: absolute;
   right: -0.06rem;
   top: 50%;
-  width: 0.6rem;
+  width: 0.5rem;
   border-top: 1px solid var(--row-accent);
-  opacity: 0.35;
+  opacity: 0.25;
 }
 
 .graphTreeCell {
@@ -2236,12 +2244,12 @@ select:focus {
 .graphTreeLine.isGhostLane,
 .graphTreeCurve.isGhostLane {
   stroke-dasharray: 4 3;
-  opacity: 0.4;
+  opacity: 0.32;
 }
 
 .graphTreeTopMarker {
-  stroke-width: 1.5;
-  opacity: 0.7;
+  stroke-width: 1.2;
+  opacity: 0.45;
   filter: none;
 }
 
@@ -2253,29 +2261,30 @@ select:focus {
   position: absolute;
   display: grid;
   place-items: center;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   padding: 0;
   border: 2px solid var(--node-accent, #65f4ad);
   border-radius: 999px;
-  background: var(--node-fill, var(--node-accent, #65f4ad));
+  background: var(--node-accent, #65f4ad);
   color: transparent;
   font-size: 0;
-  box-shadow: 0 0 0 2px rgba(8, 12, 11, 0.95);
+  box-shadow: 0 0 0 1.5px rgba(8, 12, 11, 0.95);
   z-index: 2;
   cursor: context-menu;
-  transition: transform 120ms ease;
+  transition: transform 100ms ease;
 }
 
 .graphTreeNodeButton:hover {
-  transform: scale(1.3);
+  transform: scale(1.35);
+  box-shadow: 0 0 0 2px rgba(8, 12, 11, 0.95);
 }
 
 .graphTreeNodeButton.isStale {
   border-color: var(--node-accent, #b48cff);
   border-style: dashed;
   background: rgba(8, 12, 11, 0.95);
-  box-shadow: 0 0 0 2px rgba(8, 12, 11, 0.95);
+  box-shadow: 0 0 0 1.5px rgba(8, 12, 11, 0.95);
 }
 
 .graphTreeNodeCore {
@@ -2326,11 +2335,12 @@ select:focus {
   content: "";
   position: absolute;
   left: 0;
-  top: 0.2rem;
-  bottom: 0.2rem;
+  top: 0.35rem;
+  bottom: 0.35rem;
   width: 2px;
+  border-radius: 1px;
   background: var(--row-accent);
-  box-shadow: none;
+  opacity: 0.4;
 }
 
 .historyCommitMain {
@@ -2343,7 +2353,9 @@ select:focus {
   align-items: center;
   gap: 0.3rem;
   min-width: 0;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
 }
 
 .historyHash {
@@ -2411,22 +2423,22 @@ select:focus {
 .historyAuthor {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.45rem;
   min-width: 0;
 }
 
 .historyAvatar {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.35rem;
+  height: 1.35rem;
   border-radius: 999px;
   display: grid;
   place-items: center;
   flex: 0 0 auto;
   color: #f5fff8;
-  font-size: 0.56rem;
+  font-size: 0.5rem;
   font-weight: 700;
   letter-spacing: 0.02em;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
 .historyAvatarImage {
@@ -2454,7 +2466,8 @@ select:focus {
 .historyDate {
   color: var(--muted);
   font-family: "Space Mono", monospace;
-  font-size: 0.68rem;
+  font-size: 0.65rem;
+  opacity: 0.7;
 }
 
 .commitButton {
@@ -2513,13 +2526,13 @@ select:focus {
   position: fixed;
   z-index: 80;
   display: grid;
-  gap: 0.08rem;
-  min-width: 17rem;
-  padding: 0.38rem;
-  border-radius: 14px;
+  gap: 0.06rem;
+  min-width: 16rem;
+  padding: 0.32rem;
+  border-radius: 12px;
   background: rgba(14, 18, 17, 0.98);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(16px);
 }
 
@@ -2541,12 +2554,12 @@ select:focus {
 
 .commitContextMenuItem {
   width: 100%;
-  padding: 0.56rem 0.68rem;
-  border-radius: 10px;
+  padding: 0.44rem 0.56rem;
+  border-radius: 7px;
   color: var(--text);
   background: transparent;
   text-align: left;
-  font-size: 0.82rem;
+  font-size: 0.76rem;
 }
 
 .commitContextMenuItem:hover:not(:disabled) {
