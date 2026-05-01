@@ -28,6 +28,7 @@ export function GeneralSettingsSection({
         <div>
           <div className="sectionTitle">Preferences</div>
           <h3>General</h3>
+          <p>Set the default repository behavior and the graph loading profile.</p>
         </div>
       </div>
 

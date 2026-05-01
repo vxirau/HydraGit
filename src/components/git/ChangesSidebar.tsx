@@ -6,6 +6,7 @@ import type { CommitDetails, RepoSnapshot, RepoTab } from "../../types";
 
 interface ChangesSidebarProps {
   activeTab: RepoTab | null;
+  activeProfileId?: string | null;
   activeSnapshot?: RepoSnapshot;
   selectedCommitHash: string | null;
   selectedCommitDetails?: CommitDetails;
@@ -29,6 +30,7 @@ interface ChangesSidebarProps {
 
 export function ChangesSidebar({
   activeTab,
+  activeProfileId,
   activeSnapshot,
   selectedCommitHash,
   selectedCommitDetails,
@@ -80,6 +82,8 @@ export function ChangesSidebar({
             details={selectedCommitDetails}
             loading={loadingCommitHash === selectedCommitHash}
             onBack={onBackFromCommit}
+            activeTab={activeTab}
+            activeProfileId={activeProfileId ?? null}
           />
         ) : (
           <>

@@ -53,6 +53,7 @@ export function IntegrationsSettingsSection({
         <div>
           <div className="sectionTitle">Connected Services</div>
           <h3>Integrations</h3>
+          <p>Connect the active profile to Git hosts and planning tools used by its repositories.</p>
         </div>
       </div>
 
@@ -93,6 +94,11 @@ export function IntegrationsSettingsSection({
           <div className="settingsProfileEditorHeader">
             <div>
               <h3>{integrationLabels[selectedIntegrationProvider]}</h3>
+              <p>
+                {selectedIntegration.connected
+                  ? "Update the saved account metadata or rotate the access token."
+                  : "Save an account label and token for this provider."}
+              </p>
             </div>
             {selectedIntegration.connected ? (
               <span className="settingsConnectionBadge isConnected">Connected</span>

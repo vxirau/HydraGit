@@ -14,7 +14,8 @@ export function GeneralSettingsIcon() {
     <SettingsGlyph
       glyph={
         <svg viewBox="0 0 24 24">
-          <path d="M12 3v4M12 17v4M4.2 7.2l2.8 2.8M17 14l2.8 2.8M3 12h4M17 12h4M4.2 16.8L7 14M17 10l2.8-2.8M12 9a3 3 0 100 6 3 3 0 000-6z" />
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.72l.15-.1a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
+          <circle cx="12" cy="12" r="3" />
         </svg>
       }
     />
@@ -26,7 +27,10 @@ export function ProfilesSettingsIcon() {
     <SettingsGlyph
       glyph={
         <svg viewBox="0 0 24 24">
-          <path d="M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M9.5 10a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM17 11l2 2 4-4M17 19h4" />
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
         </svg>
       }
     />
@@ -38,7 +42,10 @@ export function SshSettingsIcon() {
     <SettingsGlyph
       glyph={
         <svg viewBox="0 0 24 24">
-          <path d="M14 3a6 6 0 014.7 9.7L21 15l-2 2-1.5-1.5L15 18l-2-2 1.5-2.5L12 11l2.3-2.3A6 6 0 0114 3zM10 14l-7 7M7 14l3 3" />
+          <circle cx="7.5" cy="15.5" r="5.5" />
+          <path d="m21 2-9.6 9.6" />
+          <path d="m15.5 7.5 2 2" />
+          <path d="m18 5 2 2" />
         </svg>
       }
     />
@@ -50,7 +57,8 @@ export function IntegrationsSettingsIcon() {
     <SettingsGlyph
       glyph={
         <svg viewBox="0 0 24 24">
-          <path d="M8 12a3 3 0 013-3h2a3 3 0 010 6h-2a3 3 0 01-3-3zm-5 0a3 3 0 013-3h2m8 6h2a3 3 0 100-6h-2" />
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
         </svg>
       }
     />
@@ -62,7 +70,9 @@ export function ImportSettingsIcon() {
     <SettingsGlyph
       glyph={
         <svg viewBox="0 0 24 24">
-          <path d="M12 3v11M8 10l4 4 4-4M5 19h14" />
+          <path d="M12 3v12" />
+          <path d="m7 10 5 5 5-5" />
+          <path d="M5 21h14" />
         </svg>
       }
     />

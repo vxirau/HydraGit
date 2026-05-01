@@ -37,6 +37,10 @@ export function CommandBar({
   const [branchDraft, setBranchDraft] = useState("");
   const branchMenuRef = useRef<HTMLDetailsElement>(null);
   useDismissibleDetails(branchMenuRef, () => setBranchDraft(""));
+  const currentBranchLabel = isDetachedHead ? "Detached HEAD" : (activeSnapshot?.head_branch ?? "Loading");
+  const aheadCount = activeSnapshot?.ahead ?? 0;
+  const behindCount = activeSnapshot?.behind ?? 0;
+  const hasSyncDelta = aheadCount > 0 || behindCount > 0;
   const sortedBranches = useMemo(
     () =>
       [...(activeSnapshot?.branches ?? [])].sort((left, right) => {
@@ -62,17 +66,22 @@ export function CommandBar({
     <section className="commandBar">
       <div className="commandContext">
         <details ref={branchMenuRef} className="branchMenu">
-          <summary className="contextPill branchMenuTrigger">
+          <summary
+            className="contextPill branchMenuTrigger"
+            title={`Current branch: ${currentBranchLabel}. Ahead ${aheadCount}, behind ${behindCount}.`}
+          >
             <div className="contextIcon">
               <BranchIcon />
             </div>
-            <div className="contextText">
-              <span>Branch</span>
-              <strong>{isDetachedHead ? "Detached HEAD" : (activeSnapshot?.head_branch ?? "Loading")}</strong>
-              <small>
-                Ahead {activeSnapshot?.ahead ?? 0} / Behind {activeSnapshot?.behind ?? 0}
-              </small>
+            <div className="contextText contextTextCompact">
+              <strong>{currentBranchLabel}</strong>
             </div>
+            {hasSyncDelta ? (
+              <span className="branchSyncBadge" aria-label={`Ahead ${aheadCount}, behind ${behindCount}`}>
+                {aheadCount > 0 ? <span>↑{aheadCount}</span> : null}
+                {behindCount > 0 ? <span>↓{behindCount}</span> : null}
+              </span>
+            ) : null}
             <span className="branchMenuChevron">▾</span>
           </summary>
 
@@ -223,7 +232,11 @@ function ActionButton({
 function BranchIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M7 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm0 8a3 3 0 0 1 2.83 2H14a3 3 0 1 1 0 2h-4.17A3 3 0 1 1 7 13Zm10-8a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm-9 6v2m8-2v2M10 8h4" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      <circle cx="6" cy="6" r="3" />
+      <path d="M6 9v6" />
+      <path d="M9 18h1a8 8 0 0 0 8-8V9" />
     </svg>
   );
 }
@@ -231,7 +244,10 @@ function BranchIcon() {
 function RefreshIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M20 6v5h-5m4.2 3A7 7 0 1 1 17 6.8L20 11" />
+      <path d="M21 12a9 9 0 0 0-15.5-6.2L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M3 12a9 9 0 0 0 15.5 6.2L21 16" />
+      <path d="M16 16h5v5" />
     </svg>
   );
 }
@@ -239,7 +255,9 @@ function RefreshIcon() {
 function FetchIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" />
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
     </svg>
   );
 }
@@ -247,7 +265,9 @@ function FetchIcon() {
 function PushIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 20V9m0 0 4 4m-4-4-4 4M5 5h14" />
+      <path d="M12 21V9" />
+      <path d="m17 14-5-5-5 5" />
+      <path d="M5 3h14" />
     </svg>
   );
 }
@@ -255,7 +275,10 @@ function PushIcon() {
 function PullIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 20V9m0 0 4 4m-4-4-4 4M5 5h14M7 19h10" />
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
+      <path d="M8 18h8" />
     </svg>
   );
 }
@@ -263,7 +286,9 @@ function PullIcon() {
 function StageIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M6 6h12v12H6zM9 12l2 2 4-4" />
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <path d="M12 8v8" />
+      <path d="M8 12h8" />
     </svg>
   );
 }
@@ -271,8 +296,9 @@ function StageIcon() {
 function StashIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M6 8h12l2 4-2 4H6l-2-4 2-4Z" />
-      <path d="M9 12h6M12 9v6" />
+      <path d="M21 8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2" />
+      <path d="M3 8v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8" />
+      <path d="M10 12h4" />
     </svg>
   );
 }
@@ -280,8 +306,10 @@ function StashIcon() {
 function PopIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M6 16h12l2-4-2-4H6l-2 4 2 4Z" />
-      <path d="m12 7-3 3h6l-3-3Zm0 3v7" />
+      <path d="M21 8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2" />
+      <path d="M3 8v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8" />
+      <path d="m9 14 3-3 3 3" />
+      <path d="M12 11v6" />
     </svg>
   );
 }

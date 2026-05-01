@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type { GitHost, Profile } from "../../types";
 import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
 import { ProfileAvatar } from "../shared/ProfileAvatar";
+import { ProviderLogo } from "../shared/ProviderLogo";
 
 const hostLabels: Record<GitHost, string> = {
   GitHub: "GitHub",
@@ -37,7 +38,7 @@ export function ProfileMenu({
   return (
     <details ref={detailsRef} className="profileMenu">
       <summary className="profileMenuTrigger">
-        <ProfileAvatar profile={activeProfile} className="profileMenuAvatar" />
+        <ProviderLogo host={activeProfile?.host ?? null} className="profileMenuProvider" />
         <span className="profileMenuLabel">{activeProfile?.name ?? "Profiles"}</span>
         <span className="profileMenuChevron">▾</span>
       </summary>
@@ -50,7 +51,8 @@ export function ProfileMenu({
               <ProfileAvatar profile={activeProfile} className="profileMenuCurrentAvatar" />
               <div className="profileMenuCurrentMeta">
                 <strong>{activeProfile.name}</strong>
-                <span>
+                <span className="profileMenuHost">
+                  <ProviderLogo host={activeProfile.host} className="profileMenuHostLogo" />
                   {hostLabels[activeProfile.host]}
                   {activeProfile.host_domain ? ` · ${activeProfile.host_domain}` : ""}
                 </span>
@@ -75,7 +77,8 @@ export function ProfileMenu({
                 <ProfileAvatar profile={profile} className="profileMenuOptionAvatar" />
                 <div className="profileMenuOptionMeta">
                   <strong>{profile.name}</strong>
-                  <span>
+                  <span className="profileMenuHost">
+                    <ProviderLogo host={profile.host} className="profileMenuHostLogo" />
                     {hostLabels[profile.host]}
                     {profile.host_domain ? ` · ${profile.host_domain}` : ""}
                   </span>

@@ -71,6 +71,7 @@ export function ProfilesSettingsSection({
         <div>
           <div className="sectionTitle">Identity</div>
           <h3>Profiles</h3>
+          <p>Each profile keeps its own Git identity, host, SSH settings, integrations, and tabs.</p>
         </div>
         <button className="primaryButton" type="button" onClick={onStartNewProfile}>
           New Profile
@@ -124,6 +125,11 @@ export function ProfilesSettingsSection({
           <div className="settingsProfileEditorHeader">
             <div>
               <h3>{creatingNewProfile ? "Create Profile" : profileDraft.name || "Edit Profile"}</h3>
+              <p>
+                {creatingNewProfile
+                  ? "Create a separate workspace for repositories and tabs."
+                  : "Update the profile identity used for commits and provider defaults."}
+              </p>
             </div>
             {!creatingNewProfile && selectedProfile && selectedProfile.id !== activeProfile?.id ? (
               <button

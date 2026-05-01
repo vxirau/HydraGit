@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import { useDeferredValue, useMemo, useState } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { BranchInfo, RepoSnapshot, RepoTab } from "../../types";
 
 interface RepoSidebarProps {
@@ -9,7 +10,18 @@ interface RepoSidebarProps {
   onFilterChange: (value: string) => void;
   onCheckoutBranch: (branchName: string) => void;
   onCreateBranch: (branchName: string) => void;
+  onSelectBranchTip: (commitHash: string) => void;
   onCollapse: () => void;
+}
+
+interface BranchActionTarget {
+  name: string;
+  kind: "local" | "remote";
+  commitHash: string | null;
+  upstream?: string | null;
+  head?: boolean;
+  x: number;
+  y: number;
 }
 
 export function RepoSidebar({
@@ -19,9 +31,12 @@ export function RepoSidebar({
   onFilterChange,
   onCheckoutBranch,
   onCreateBranch,
+  onSelectBranchTip,
   onCollapse,
 }: RepoSidebarProps) {
   const [newBranchName, setNewBranchName] = useState("");
+  const [branchMenu, setBranchMenu] = useState<BranchActionTarget | null>(null);
+  const branchMenuRef = useRef<HTMLDivElement | null>(null);
   const deferredFilter = useDeferredValue(filter.trim().toLowerCase());
   const filteredLocalBranches = useMemo(
     () => filterBranches(activeSnapshot?.branches ?? [], deferredFilter),
@@ -44,6 +59,89 @@ export function RepoSidebar({
     }
     return remoteRefs.filter((ref) => ref.toLowerCase().includes(deferredFilter));
   }, [deferredFilter, remoteRefs]);
+  const conflictCount = activeSnapshot?.conflicted.length ?? 0;
+
+  useEffect(() => {
+    if (!branchMenu) {
+      return undefined;
+    }
+
+    const closeMenu = () => setBranchMenu(null);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeMenu();
+      }
+    };
+
+    window.addEventListener("pointerdown", closeMenu);
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", closeMenu);
+
+    return () => {
+      window.removeEventListener("pointerdown", closeMenu);
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", closeMenu);
+    };
+  }, [branchMenu]);
+
+  useEffect(() => {
+    if (!branchMenu || !branchMenuRef.current) {
+      return;
+    }
+
+    const bounds = branchMenuRef.current.getBoundingClientRect();
+    const maxX = Math.max(8, window.innerWidth - bounds.width - 8);
+    const maxY = Math.max(8, window.innerHeight - bounds.height - 8);
+    const clampedX = Math.min(Math.max(8, branchMenu.x), maxX);
+    const clampedY = Math.min(Math.max(8, branchMenu.y), maxY);
+
+    if (clampedX === branchMenu.x && clampedY === branchMenu.y) {
+      return;
+    }
+
+    setBranchMenu((current) =>
+      current
+        ? {
+            ...current,
+            x: clampedX,
+            y: clampedY,
+          }
+        : current,
+    );
+  }, [branchMenu]);
+
+  function tipHashForRef(refName: string, branchHash?: string | null) {
+    const matchingHistoryEntry = activeSnapshot?.history.find((entry) => {
+      if (branchHash && entry.full_hash === branchHash) {
+        return true;
+      }
+      return entry.refs.some((ref) => ref.name === refName);
+    });
+
+    return matchingHistoryEntry?.hash ?? branchHash ?? null;
+  }
+
+  function selectBranchTip(refName: string, branchHash?: string | null) {
+    const tipHash = tipHashForRef(refName, branchHash);
+    if (!tipHash) {
+      return;
+    }
+    onSelectBranchTip(tipHash);
+  }
+
+  function openBranchMenu(
+    event: ReactMouseEvent<HTMLButtonElement>,
+    target: Omit<BranchActionTarget, "x" | "y">,
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setBranchMenu({
+      ...target,
+      x: rect.right + 6,
+      y: rect.top,
+    });
+  }
 
   return (
     <aside className="repoSidebarShell">
@@ -108,22 +206,29 @@ export function RepoSidebar({
           <div className="repoSidebarItems">
             {/* Current Branch - Prominent */}
             {filteredLocalBranches.filter(b => b.head).map((branch) => (
-              <div key={branch.name} className="repoSidebarBranch isCurrent">
-                <div className="branchCurrentIndicator">
-                  <CurrentBranchIcon />
-                </div>
-                <div className="branchInfo">
-                  <strong className="branchName">{branch.name}</strong>
-                  {((activeSnapshot?.ahead ?? 0) > 0 || (activeSnapshot?.behind ?? 0) > 0) ? (
-                    <span className="branchAheadBehind">
-                      {(activeSnapshot?.ahead ?? 0) > 0 && `↑${activeSnapshot!.ahead} `}
-                      {(activeSnapshot?.behind ?? 0) > 0 && `↓${activeSnapshot!.behind}`}
-                    </span>
-                  ) : (
-                    <span className="branchMeta">Current branch</span>
-                  )}
-                </div>
-              </div>
+              <BranchRow
+                key={branch.name}
+                name={branch.name}
+                meta={
+                  ((activeSnapshot?.ahead ?? 0) > 0 || (activeSnapshot?.behind ?? 0) > 0)
+                    ? `${(activeSnapshot?.ahead ?? 0) > 0 ? `↑${activeSnapshot!.ahead} ` : ""}${
+                        (activeSnapshot?.behind ?? 0) > 0 ? `↓${activeSnapshot!.behind}` : ""
+                      }`
+                    : "Current branch"
+                }
+                current
+                icon={<CurrentBranchIcon />}
+                onSelect={() => selectBranchTip(branch.name, branch.hash)}
+                onOpenMenu={(event) =>
+                  openBranchMenu(event, {
+                    name: branch.name,
+                    kind: "local",
+                    commitHash: tipHashForRef(branch.name, branch.hash),
+                    upstream: branch.upstream,
+                    head: branch.head,
+                  })
+                }
+              />
             ))}
 
             {/* Divider if there are other branches */}
@@ -133,22 +238,22 @@ export function RepoSidebar({
 
             {/* Other Branches */}
             {filteredLocalBranches.filter(b => !b.head).map((branch) => (
-              <button
+              <BranchRow
                 key={branch.name}
-                className="repoSidebarBranch"
-                onClick={() => onCheckoutBranch(branch.name)}
-                title={`Checkout ${branch.name}`}
-              >
-                <div className="branchIcon">
-                  <BranchIcon />
-                </div>
-                <div className="branchInfo">
-                  <strong className="branchName">{branch.name}</strong>
-                  {branch.upstream && (
-                    <span className="branchMeta">{branch.upstream.replace(/^origin\//, "")}</span>
-                  )}
-                </div>
-              </button>
+                name={branch.name}
+                meta={branch.upstream ? branch.upstream.replace(/^origin\//, "") : "Local branch"}
+                icon={<BranchIcon />}
+                onSelect={() => selectBranchTip(branch.name, branch.hash)}
+                onOpenMenu={(event) =>
+                  openBranchMenu(event, {
+                    name: branch.name,
+                    kind: "local",
+                    commitHash: tipHashForRef(branch.name, branch.hash),
+                    upstream: branch.upstream,
+                    head: branch.head,
+                  })
+                }
+              />
             ))}
 
             {filteredLocalBranches.length === 0 ? (
@@ -160,10 +265,21 @@ export function RepoSidebar({
         <SidebarSection icon={<RemoteIcon />} title="REMOTE" count={filteredRemoteRefs.length}>
           <div className="repoSidebarItems">
             {filteredRemoteRefs.map((remote) => (
-              <div key={remote} className="repoSidebarRemote">
-                <strong>{remote}</strong>
-                <span>Tracked remote ref</span>
-              </div>
+              <BranchRow
+                key={remote}
+                name={remote}
+                meta="Tracked remote ref"
+                icon={<RemoteIcon />}
+                remote
+                onSelect={() => selectBranchTip(remote)}
+                onOpenMenu={(event) =>
+                  openBranchMenu(event, {
+                    name: remote,
+                    kind: "remote",
+                    commitHash: tipHashForRef(remote),
+                  })
+                }
+              />
             ))}
             {filteredRemoteRefs.length === 0 ? (
               <div className="repoSidebarEmpty">No tracked remotes</div>
@@ -171,21 +287,208 @@ export function RepoSidebar({
           </div>
         </SidebarSection>
 
-        <SidebarSection icon={<WorktreeIcon />} title="WORKTREES" count={1}>
+        <SidebarSection
+          icon={<PullRequestIcon />}
+          title="PULL REQUESTS"
+          count={conflictCount > 0 ? conflictCount : 0}
+          alert={conflictCount > 0}
+        >
           <div className="repoSidebarItems">
-            <div className="repoSidebarRemote">
-              <strong>Current working tree</strong>
-              <span>Primary checkout</span>
-            </div>
+            {conflictCount > 0 ? (
+              <div className="repoSidebarPrAlert">
+                <div>
+                  <strong>{conflictCount} merge conflict{conflictCount === 1 ? "" : "s"}</strong>
+                  <span>Current branch is blocked from PR merge readiness.</span>
+                </div>
+                <span className="repoSidebarPrBadge">Conflicts</span>
+              </div>
+            ) : (
+              <div className="repoSidebarRemote">
+                <strong>No blocking conflicts</strong>
+                <span>Current branch is clean for local PR review.</span>
+              </div>
+            )}
           </div>
         </SidebarSection>
-
-        <SidebarSection icon={<PatchIcon />} title="CLOUD PATCHES" count={0} />
-        <SidebarSection icon={<PullRequestIcon />} title="PULL REQUESTS" count={0} />
-        <SidebarSection icon={<IssuesIcon />} title="ISSUES" count={0} />
-        <SidebarSection icon={<TeamsIcon />} title="TEAMS" count={0} />
       </div>
+
+      {branchMenu
+        ? createPortal(
+            <BranchActionsMenu
+              refElement={branchMenuRef}
+              target={branchMenu}
+              onClose={() => setBranchMenu(null)}
+              onCheckoutBranch={onCheckoutBranch}
+              onCreateBranch={onCreateBranch}
+              onSelectBranchTip={onSelectBranchTip}
+            />,
+            document.body,
+          )
+        : null}
     </aside>
+  );
+}
+
+function BranchRow({
+  name,
+  meta,
+  icon,
+  current = false,
+  remote = false,
+  onSelect,
+  onOpenMenu,
+}: {
+  name: string;
+  meta: string;
+  icon: ReactNode;
+  current?: boolean;
+  remote?: boolean;
+  onSelect: () => void;
+  onOpenMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+}) {
+  return (
+    <div className={`repoSidebarBranchRow ${current ? "isCurrent" : ""} ${remote ? "isRemote" : ""}`}>
+      <button
+        className="repoSidebarBranch"
+        type="button"
+        onClick={onSelect}
+        title={`Show latest commit on ${name}`}
+      >
+        <div className={current ? "branchCurrentIndicator" : "branchIcon"}>{icon}</div>
+        <div className="branchInfo">
+          <strong className="branchName">{name}</strong>
+          <span className={(current && meta.includes("↑")) || meta.includes("↓") ? "branchAheadBehind" : "branchMeta"}>
+            {meta}
+          </span>
+        </div>
+      </button>
+      <button
+        className="branchActionsButton"
+        type="button"
+        onClick={onOpenMenu}
+        title={`Actions for ${name}`}
+        aria-label={`Actions for ${name}`}
+      >
+        <DotsIcon />
+      </button>
+    </div>
+  );
+}
+
+function BranchActionsMenu({
+  refElement,
+  target,
+  onClose,
+  onCheckoutBranch,
+  onCreateBranch,
+  onSelectBranchTip,
+}: {
+  refElement: RefObject<HTMLDivElement | null>;
+  target: BranchActionTarget;
+  onClose: () => void;
+  onCheckoutBranch: (branchName: string) => void;
+  onCreateBranch: (branchName: string) => void;
+  onSelectBranchTip: (commitHash: string) => void;
+}) {
+  const remoteName = target.name.includes("/") ? target.name.split("/")[0] : "origin";
+  const branchName = target.name.replace(/^[^/]+\//, "");
+
+  function copy(value: string) {
+    void navigator.clipboard.writeText(value).catch(() => undefined);
+    onClose();
+  }
+
+  function createBranchHere() {
+    const nextName = window.prompt("Create branch here", `${branchName}-branch`);
+    if (!nextName?.trim()) {
+      return;
+    }
+    onCreateBranch(nextName.trim());
+    onClose();
+  }
+
+  return (
+    <div
+      ref={refElement}
+      className="branchActionsMenu"
+      style={{ left: target.x, top: target.y }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <div className="branchActionsMenuHeader">
+        <strong>{target.name}</strong>
+        <span>{target.commitHash ?? "Tip outside loaded history"}</span>
+      </div>
+      <BranchMenuItem
+        label={`Checkout ${target.name}`}
+        onClick={() => {
+          onCheckoutBranch(target.name);
+          onClose();
+        }}
+      />
+      <BranchMenuItem label={`Create worktree from ${target.name}`} disabled />
+      <BranchMenuItem label="Create branch here" onClick={createBranchHere} disabled={!target.commitHash} />
+      <BranchMenuItem label={`Reset ${branchName} to this commit`} disabled />
+      <BranchMenuItem label="Edit commit message" disabled />
+      <BranchMenuItem label="Revert commit" disabled />
+      <BranchMenuItem label="Recompose commit with AI (Preview)" disabled />
+      <BranchMenuItem label="Drop commit" disabled destructive />
+      <BranchMenuItem label="Move commit down" disabled />
+      <BranchMenuItem label={`Start a pull request to ${target.name} from ${target.name}`} disabled />
+      <BranchMenuItem label="Explain Branch Changes (Preview)" disabled />
+      <BranchMenuItem label={`Delete ${target.name}`} disabled destructive />
+      <div className="branchActionsDivider" />
+      <BranchMenuItem label="Copy branch name" onClick={() => copy(target.name)} />
+      <BranchMenuItem
+        label="Copy commit sha"
+        onClick={() => target.commitHash && copy(target.commitHash)}
+        disabled={!target.commitHash}
+      />
+      <BranchMenuItem label={`Copy link to branch: ${target.name}`} onClick={() => copy(target.name)} />
+      <BranchMenuItem
+        label={`Copy link to this commit on remote: ${remoteName}`}
+        onClick={() => target.commitHash && copy(`${remoteName}:${target.commitHash}`)}
+        disabled={!target.commitHash}
+      />
+      <div className="branchActionsDivider" />
+      <BranchMenuItem label="Hide" disabled />
+      <BranchMenuItem label="Pin to Left" disabled />
+      <BranchMenuItem label="Solo" disabled />
+      <BranchMenuItem
+        label="Compare commit against working directory"
+        onClick={() => {
+          if (target.commitHash) {
+            onSelectBranchTip(target.commitHash);
+          }
+          onClose();
+        }}
+        disabled={!target.commitHash}
+      />
+      <BranchMenuItem label="Create tag here" disabled />
+      <BranchMenuItem label="Create annotated tag here" disabled />
+    </div>
+  );
+}
+
+function BranchMenuItem({
+  label,
+  onClick,
+  disabled = false,
+  destructive = false,
+}: {
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  destructive?: boolean;
+}) {
+  return (
+    <button
+      className={`branchActionsMenuItem ${destructive ? "isDestructive" : ""}`}
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {label}
+    </button>
   );
 }
 
@@ -195,15 +498,17 @@ function SidebarSection({
   count,
   children,
   defaultOpen = false,
+  alert = false,
 }: {
   icon: ReactNode;
   title: string;
   count: number;
   children?: ReactNode;
   defaultOpen?: boolean;
+  alert?: boolean;
 }) {
   return (
-    <details className="repoSidebarSection" open={defaultOpen}>
+    <details className={`repoSidebarSection ${alert ? "hasAlert" : ""}`} open={defaultOpen || alert}>
       <summary className="repoSidebarSectionSummary">
         <div className="repoSidebarSectionTitle">
           <span className="repoSidebarChevron">›</span>
@@ -252,42 +557,10 @@ function RemoteIcon() {
   );
 }
 
-function WorktreeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 20V8m0 0 4 4m-4-4-4 4M8 4h8" />
-    </svg>
-  );
-}
-
-function PatchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M10 4v4M14 4v4M8 8h8l2 4-6 8-6-8 2-4Z" />
-    </svg>
-  );
-}
-
 function PullRequestIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M7 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm10 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM7 9v8m10-8-6 6m0-8 6 6" />
-    </svg>
-  );
-}
-
-function IssuesIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
-    </svg>
-  );
-}
-
-function TeamsIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M16 21v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1m17 0v-1a4 4 0 0 0-3-3.87M14 3.13a4 4 0 0 1 0 7.75M10 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm10 4a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
     </svg>
   );
 }
@@ -305,6 +578,16 @@ function PlusIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function DotsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="19" cy="12" r="1.6" />
     </svg>
   );
 }

@@ -11,7 +11,8 @@ pub use profiles::{
 };
 pub use repos::{
     checkout_branch, checkout_commit, clone_repo, close_tab, commit_changes, create_branch,
-    fetch_repo, init_repo, load_commit_details, load_conflict_file, load_repo_snapshot, open_repo,
+    fetch_repo, init_repo, load_commit_details, load_commit_file_diff, load_conflict_file,
+    load_repo_snapshot, open_repo,
     pop_stash, pull_repo, push_repo, reorder_tab, resolve_conflict_side, save_conflict_resolution,
     select_tab, stage_all_changes, stage_file_change, stash_changes, unstage_file_change,
 };

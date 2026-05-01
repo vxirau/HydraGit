@@ -29,6 +29,7 @@ interface AppWorkspaceProps {
   onStageAll: () => void;
   onCheckoutBranch: (branchName: string) => void;
   onCreateBranch: (branchName: string) => void;
+  onSelectBranchTip: (commitHash: string) => void;
   sidebarCollapsed: boolean;
   onExpandSidebar: () => void;
   onCollapseSidebar: () => void;
@@ -40,6 +41,7 @@ interface AppWorkspaceProps {
   onLoadMoreHistory: () => void;
   loadingSnapshot: string | null;
   selectedCommitHash: string | null;
+  commitScrollRequest: number;
   onSelectCommit: (commitHash: string) => void;
   onCheckoutCommit: (commitHash: string) => void;
   onCreateBranchFromCommit: (commitHash: string) => void;
@@ -84,6 +86,7 @@ export function AppWorkspace({
   onStageAll,
   onCheckoutBranch,
   onCreateBranch,
+  onSelectBranchTip,
   sidebarCollapsed,
   onExpandSidebar,
   onCollapseSidebar,
@@ -95,6 +98,7 @@ export function AppWorkspace({
   onLoadMoreHistory,
   loadingSnapshot,
   selectedCommitHash,
+  commitScrollRequest,
   onSelectCommit,
   onCheckoutCommit,
   onCreateBranchFromCommit,
@@ -173,15 +177,7 @@ export function AppWorkspace({
               <RemoteIcon />
               <span className="sidebarRailSectionTooltip">Remote</span>
             </div>
-            <div className="sidebarRailSection" title="Worktrees">
-              <WorktreeIcon />
-              <span className="sidebarRailSectionTooltip">Worktrees</span>
-            </div>
             <div className="sidebarRailDivider" />
-            <div className="sidebarRailSection" title="Cloud Patches">
-              <PatchIcon />
-              <span className="sidebarRailSectionTooltip">Patches</span>
-            </div>
             <div className="sidebarRailSection" title="Pull Requests">
               <PullRequestIcon />
               <span className="sidebarRailSectionTooltip">Pull Requests</span>
@@ -196,6 +192,7 @@ export function AppWorkspace({
               onFilterChange={onSidebarFilterChange}
               onCheckoutBranch={onCheckoutBranch}
               onCreateBranch={onCreateBranch}
+              onSelectBranchTip={onSelectBranchTip}
               onCollapse={onCollapseSidebar}
             />
           </aside>
@@ -232,6 +229,7 @@ export function AppWorkspace({
               history={filteredHistory}
               branches={activeSnapshot?.branches}
               selectedCommitHash={selectedCommitHash}
+              scrollRequest={commitScrollRequest}
               onSelectCommit={onSelectCommit}
               onCheckoutCommit={onCheckoutCommit}
               onCreateBranchFromCommit={onCreateBranchFromCommit}
@@ -245,6 +243,7 @@ export function AppWorkspace({
 
         <ChangesSidebar
           activeTab={activeTab}
+          activeProfileId={activeProfile?.id ?? null}
           activeSnapshot={activeSnapshot}
           selectedCommitHash={selectedCommitHash}
           selectedCommitDetails={selectedCommitDetails}
@@ -299,22 +298,6 @@ function RemoteIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M6 18h12a3 3 0 0 0 0-6 4.5 4.5 0 0 0-8.63-1.64A4 4 0 0 0 6 18Z" />
-    </svg>
-  );
-}
-
-function WorktreeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 20V8m0 0 4 4m-4-4-4 4M8 4h8" />
-    </svg>
-  );
-}
-
-function PatchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M10 4v4M14 4v4M8 8h8l2 4-6 8-6-8 2-4Z" />
     </svg>
   );
 }

@@ -9,11 +9,11 @@ import { buildGraphLayout, type GraphLayoutRow } from "./graph/layout";
 
 const lanePalette = [
   "#65f4ad",
-  "#5f8bff",
-  "#36d3ff",
+  "#73d18f",
+  "#d8ff62",
+  "#ffd166",
   "#ff8d5c",
   "#b48cff",
-  "#ff6fb5",
   "#d8ff62",
   "#ffd166",
 ];
@@ -28,6 +28,7 @@ interface CommitGraphProps {
   history: import("../../types").HistoryEntry[];
   branches?: BranchInfo[];
   selectedCommitHash: string | null;
+  scrollRequest?: number;
   onSelectCommit: (commitHash: string) => void;
   onCheckoutCommit: (commitHash: string) => void;
   onCreateBranchFromCommit: (commitHash: string) => void;
@@ -56,6 +57,7 @@ export function CommitGraph({
   history,
   branches = [],
   selectedCommitHash,
+  scrollRequest = 0,
   onSelectCommit,
   onCheckoutCommit,
   onCreateBranchFromCommit,
@@ -66,6 +68,7 @@ export function CommitGraph({
 }: CommitGraphProps) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const tableRef = useRef<HTMLDivElement | null>(null);
   const rows = useMemo(() => buildGraphLayout(history, branches), [branches, history]);
   const ghostBranchLanes = useMemo(
     () => buildGhostBranchLanes(rows, branches, history),
@@ -111,6 +114,18 @@ export function CommitGraph({
   }, [contextMenu]);
 
   useEffect(() => {
+    if (!selectedCommitHash || !tableRef.current) {
+      return;
+    }
+
+    const escapedHash = cssEscape(selectedCommitHash);
+    const selectedRow = tableRef.current.querySelector<HTMLElement>(
+      `[data-commit-hash="${escapedHash}"], [data-commit-full-hash="${escapedHash}"]`,
+    );
+    selectedRow?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [history, scrollRequest, selectedCommitHash]);
+
+  useEffect(() => {
     if (!contextMenu || !contextMenuRef.current) {
       return;
     }
@@ -140,15 +155,8 @@ export function CommitGraph({
 
   return (
     <>
-      <div className="historyTableHeader historyTableHeader--tree" style={treeColumnStyle}>
-        <span>Branch / Tag</span>
-        <span>Graph</span>
-        <span>Commit Message</span>
-        <span>Author</span>
-        <span>Date</span>
-      </div>
-
       <div
+        ref={tableRef}
         className="historyTable historyTreeTable"
         style={treeColumnStyle}
         onScroll={(event) => {
@@ -166,8 +174,10 @@ export function CommitGraph({
           <div
             key={`${row.entry.full_hash}-${row.entry.subject}`}
             className={`historyRow historyRow--tree ${
-              selectedCommitHash === row.entry.hash ? "isSelected" : ""
+              selectedCommitHash === row.entry.hash || selectedCommitHash === row.entry.full_hash ? "isSelected" : ""
             } ${row.has_stale_ref ? "hasStaleRef" : ""} ${row.has_live_ref ? "hasLiveRef" : ""}`}
+            data-commit-hash={row.entry.hash}
+            data-commit-full-hash={row.entry.full_hash}
             style={{
               ["--row-accent" as string]: laneColor(row.node_color_index),
             }}
@@ -352,14 +362,23 @@ function GraphTreeCell({
                 stroke={ghostLane.color}
               />
               {rowIndex === 0 ? (
-                <circle
-                  cx={ghostX}
-                  cy={-1}
-                  r={3}
-                  className="graphTreeTopMarker isStale"
-                  stroke={ghostLane.color}
-                  fill="rgba(8, 12, 11, 0.95)"
-                />
+                <>
+                  <circle
+                    cx={ghostX}
+                    cy={-1}
+                    r={3}
+                    className="graphTreeTopMarker isStale"
+                    stroke={ghostLane.color}
+                    fill="rgba(8, 12, 11, 0.95)"
+                  />
+                  <text
+                    x={ghostX + 7}
+                    y={8 + ghostLane.lane_slot * 2}
+                    className="graphTreeGhostLabel"
+                  >
+                    {compactBranchLabel(ghostLane.branch_name)}
+                  </text>
+                </>
               ) : null}
               {isTipRow && Math.abs(tipX - ghostX) > 1 ? (
                 <path
@@ -433,7 +452,7 @@ function GraphTreeCell({
             return (
               <path
                 key={`carry-${row.entry.full_hash}-${transition.hash}`}
-                d={curvedTransitionPath(startX, endX, -2, graphMetrics.rowHeight + 2)}
+                d={laneTransitionPath(startX, endX, -2, graphMetrics.rowHeight + 2)}
                 className={classNames(
                   "graphTreeCurve",
                   "isCarry",
@@ -465,7 +484,7 @@ function GraphTreeCell({
           return (
             <path
               key={`${transition.kind}-${row.entry.full_hash}-${transition.hash}`}
-              d={curvedTransitionPath(nodeX, endX, centerY, graphMetrics.rowHeight + 2)}
+              d={laneTransitionPath(nodeX, endX, centerY, graphMetrics.rowHeight + 2)}
               className={classNames(
                 "graphTreeCurve",
                 transition.kind === "primary" ? "isPrimary" : "isMerge",
@@ -487,7 +506,8 @@ function GraphTreeCell({
         }}
         onContextMenu={onOpenMenu}
         onClick={(event) => event.stopPropagation()}
-        title={`${row.entry.hash} · ${row.entry.subject}`}
+        aria-label={nodeTooltip(row)}
+        data-tooltip={nodeTooltip(row)}
       >
         <AuthorAvatar
           className="graphTreeNodeAvatar"
@@ -497,6 +517,16 @@ function GraphTreeCell({
       </button>
     </div>
   );
+}
+
+function nodeTooltip(row: GraphLayoutRow) {
+  const author = row.entry.author.trim();
+  const email = row.entry.author_email.trim();
+  const identity = author && email ? `${author} <${email}>` : author || email;
+
+  return identity
+    ? `${identity}\n${row.entry.hash} · ${row.entry.subject}`
+    : `${row.entry.hash} · ${row.entry.subject}`;
 }
 
 function laneCenter(index: number, laneOffset = 0) {
@@ -511,29 +541,23 @@ function classNames(...values: Array<string | undefined | false>) {
   return values.filter(Boolean).join(" ");
 }
 
-function curvedTransitionPath(startX: number, endX: number, startY: number, endY: number) {
-  const cx1 = startX * 0.1 + endX * 0.9;
-  const cy1 = startY * 0.6 + endY * 0.4;
-  const cx2 = startX * 0.03 + endX * 0.97;
-  const cy2 = startY * 0.4 + endY * 0.6;
-  return `M ${startX} ${startY} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${endX} ${endY}`;
+function laneTransitionPath(startX: number, endX: number, startY: number, endY: number) {
+  const midY = startY + (endY - startY) * 0.58;
+  return `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
 }
 
 function ghostLaneJoinPath(startX: number, endX: number, y: number) {
-  const cx1 = startX * 0.1 + endX * 0.9;
-  const cy1 = y;
-  const cx2 = startX * 0.03 + endX * 0.97;
-  const cy2 = y;
-  return `M ${startX} ${y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${endX} ${y}`;
+  const midX = startX + (endX - startX) * 0.5;
+  return `M ${startX} ${y} C ${midX} ${y}, ${midX} ${y}, ${endX} ${y}`;
 }
 
 function transitionPriority(transition: GraphLayoutRow["transitions"][number]) {
   switch (transition.kind) {
     case "carry":
       return 0;
-    case "merge":
-      return 1;
     case "primary":
+      return 1;
+    case "merge":
       return 2;
     default:
       return 3;
@@ -603,15 +627,22 @@ function buildGhostBranchLanes(
   const localBranches = branches;
   const ancestryMemo = new Map<string, boolean>();
   const parentsByHash = new Map<string, string[]>();
+  const mergedSideParentHashes = new Set<string>();
   history.forEach((entry) => {
     const full = entry.full_hash || entry.hash;
-    parentsByHash.set(full, entry.parents.filter(Boolean));
+    const parents = entry.parents.filter(Boolean);
+    parentsByHash.set(full, parents);
+    parents.slice(1).forEach((parent) => mergedSideParentHashes.add(parent));
   });
 
   const candidates = localBranches
     .map((branch) => {
       const tip = rowByHash.get(branch.hash);
       if (!tip || branch.head || tip.rowIndex <= 0) {
+        return null;
+      }
+
+      if (mergedSideParentHashes.has(branch.hash)) {
         return null;
       }
 
@@ -645,6 +676,14 @@ function buildGhostBranchLanes(
     ...lane,
     lane_slot: index,
   }));
+}
+
+function compactBranchLabel(name: string) {
+  const normalized = name.replace(/^refs\/heads\//, "");
+  if (normalized.length <= 18) {
+    return normalized;
+  }
+  return `…${normalized.slice(-17)}`;
 }
 
 function isAncestorOf(
@@ -737,6 +776,13 @@ function handleRowKey(
     event.preventDefault();
     onSelectCommit(commitHash);
   }
+}
+
+function cssEscape(value: string) {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, "\\$&");
 }
 
 function avatarInitials(author: string) {

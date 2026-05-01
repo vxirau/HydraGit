@@ -19,41 +19,58 @@ export function SettingsSidebarNav({
 }: SettingsSidebarNavProps) {
   return (
     <aside className="settingsSidebar">
-      <div>
+      <div className="settingsSidebarHeader">
         <div className="sectionTitle">Settings</div>
-        <h2>Preferences</h2>
+        <h2>HydraGit</h2>
+        <p>Profiles, Git behavior, providers, and migration.</p>
       </div>
 
-      <NavButton
-        active={activeSection === "general"}
-        icon={<GeneralSettingsIcon />}
-        title="General"
-        onClick={() => onSelectSection("general")}
-      />
-      <NavButton
-        active={activeSection === "profiles"}
-        icon={<ProfilesSettingsIcon />}
-        title="Profiles"
-        onClick={() => onSelectSection("profiles")}
-      />
-      <NavButton
-        active={activeSection === "ssh"}
-        icon={<SshSettingsIcon />}
-        title="SSH"
-        onClick={() => onSelectSection("ssh")}
-      />
-      <NavButton
-        active={activeSection === "integrations"}
-        icon={<IntegrationsSettingsIcon />}
-        title="Integrations"
-        onClick={() => onSelectSection("integrations")}
-      />
-      <NavButton
-        active={activeSection === "import"}
-        icon={<ImportSettingsIcon />}
-        title="Import"
-        onClick={() => onSelectSection("import")}
-      />
+      <div className="settingsNavGroup">
+        <span className="settingsNavGroupLabel">App</span>
+        <NavButton
+          active={activeSection === "general"}
+          icon={<GeneralSettingsIcon />}
+          title="General"
+          description="Fetch, graph, tabs"
+          onClick={() => onSelectSection("general")}
+        />
+      </div>
+
+      <div className="settingsNavGroup">
+        <span className="settingsNavGroupLabel">Identity</span>
+        <NavButton
+          active={activeSection === "profiles"}
+          icon={<ProfilesSettingsIcon />}
+          title="Profiles"
+          description="Authors and workspaces"
+          onClick={() => onSelectSection("profiles")}
+        />
+        <NavButton
+          active={activeSection === "ssh"}
+          icon={<SshSettingsIcon />}
+          title="SSH"
+          description="Keys and agent behavior"
+          onClick={() => onSelectSection("ssh")}
+        />
+      </div>
+
+      <div className="settingsNavGroup">
+        <span className="settingsNavGroupLabel">Services</span>
+        <NavButton
+          active={activeSection === "integrations"}
+          icon={<IntegrationsSettingsIcon />}
+          title="Integrations"
+          description="Git hosts and trackers"
+          onClick={() => onSelectSection("integrations")}
+        />
+        <NavButton
+          active={activeSection === "import"}
+          icon={<ImportSettingsIcon />}
+          title="Import"
+          description="GitKraken migration"
+          onClick={() => onSelectSection("import")}
+        />
+      </div>
     </aside>
   );
 }
@@ -62,11 +79,13 @@ function NavButton({
   active,
   icon,
   title,
+  description,
   onClick,
 }: {
   active: boolean;
   icon: ReactNode;
   title: string;
+  description: string;
   onClick: () => void;
 }) {
   return (
@@ -79,6 +98,7 @@ function NavButton({
         {icon}
         <span>
           <strong>{title}</strong>
+          <small>{description}</small>
         </span>
       </span>
     </button>

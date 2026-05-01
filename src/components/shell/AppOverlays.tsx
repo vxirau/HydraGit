@@ -278,9 +278,20 @@ export function AppOverlays({
         <div className="loadingOverlay">
           <div className="loadingOverlayCard">
             <div className="loadingOverlayMark" aria-hidden="true">
-              <div className="loadingOverlayRing loadingOverlayRingOuter" />
-              <div className="loadingOverlayRing loadingOverlayRingInner" />
-              <div className="loadingOverlayGlyph">H</div>
+              <div className="loadingLogoAura" />
+              <div className="loadingGraphOrbit loadingGraphOrbitOne">
+                <span />
+              </div>
+              <div className="loadingGraphOrbit loadingGraphOrbitTwo">
+                <span />
+              </div>
+              <div className="loadingGraphOrbit loadingGraphOrbitThree">
+                <span />
+              </div>
+              <img src="/logo.png" alt="" className="loadingOverlayLogo" />
+            </div>
+            <div className="loadingProgressRail" aria-hidden="true">
+              <span />
             </div>
             <h2>{repoLoadingOverlay.title}</h2>
             <p>{repoLoadingOverlay.detail}</p>

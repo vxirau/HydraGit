@@ -216,6 +216,24 @@ pub async fn load_commit_details(
 }
 
 #[tauri::command]
+pub async fn load_commit_file_diff(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_hash: String,
+    file_path: String,
+) -> Result<String, String> {
+    let _ = state;
+    let _ = profile_id;
+    tauri::async_runtime::spawn_blocking(move || {
+        history::load_commit_file_diff(&repo_path, &commit_hash, &file_path)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn resolve_conflict_side(
     state: State<'_, AppState>,
     profile_id: String,

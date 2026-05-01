@@ -178,6 +178,7 @@ function App() {
   }, [activeSnapshot, deferredCommitSearch]);
 
   const selectedCommitHash = activeTab ? selectedHistoryCommit[activeTab.id] ?? null : null;
+  const [commitScrollRequest, setCommitScrollRequest] = useState(0);
   const selectedCommitDetails =
     selectedCommitHash != null ? commitDetails[selectedCommitHash] : undefined;
 
@@ -875,7 +876,7 @@ function App() {
     const profile = activeProfile;
     const tab = activeTab;
     if (!profile || !tab) {
-      return;
+      return false;
     }
 
     try {
@@ -891,8 +892,10 @@ function App() {
         }));
       });
       toast.success(successLabel);
+      return true;
     } catch (error) {
       toast.error(renderError("Git operation failed", error));
+      return false;
     }
   }
 
@@ -952,11 +955,17 @@ function App() {
       setStatus("Commit summary is required");
       return;
     }
-    await runRepoMutation("commit_changes", { summary, description }, "Committed staged changes");
-    startTransition(() => {
-      setCommitMessage((current) => ({ ...current, [tab.id]: "" }));
-      setCommitDescription((current) => ({ ...current, [tab.id]: "" }));
-    });
+    const committed = await runRepoMutation(
+      "commit_changes",
+      { summary, description },
+      "Committed staged changes",
+    );
+    if (committed) {
+      startTransition(() => {
+        setCommitMessage((current) => ({ ...current, [tab.id]: "" }));
+        setCommitDescription((current) => ({ ...current, [tab.id]: "" }));
+      });
+    }
   }
 
   async function createBranch(branchNameInput: string, startPoint?: string) {
@@ -1192,6 +1201,11 @@ function App() {
         onCreateBranch={(branchName) => {
           void createBranch(branchName);
         }}
+        onSelectBranchTip={(commitHash) => {
+          setCommitSearch("");
+          setCommitScrollRequest((current) => current + 1);
+          void selectCommit(commitHash);
+        }}
         sidebarCollapsed={sidebarCollapsed}
         onExpandSidebar={() => setSidebarCollapsed(false)}
         onCollapseSidebar={() => setSidebarCollapsed(true)}
@@ -1205,6 +1219,7 @@ function App() {
         }}
         loadingSnapshot={loadingSnapshot}
         selectedCommitHash={selectedCommitHash}
+        commitScrollRequest={commitScrollRequest}
         onSelectCommit={(commitHash) => {
           void selectCommit(commitHash);
         }}

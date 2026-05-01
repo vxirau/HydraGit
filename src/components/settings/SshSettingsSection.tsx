@@ -64,8 +64,13 @@ export function SshSettingsSection({
         ) : (
           <>
             <div className="newTabInfoCard settingsProfileCard">
-              <h3>{profile.name}</h3>
-              <div className="sectionTitle">{hostLabels[profile.host]}</div>
+              <div className="settingsProfileEditorHeader">
+                <div>
+                  <div className="sectionTitle">{hostLabels[profile.host]}</div>
+                  <h3>{profile.name}</h3>
+                  <p>Choose how HydraGit authenticates SSH commands for this profile.</p>
+                </div>
+              </div>
               <div className="settingsToggleList">
                 <label className="settingsToggleRow">
                   <div>

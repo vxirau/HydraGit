@@ -88,6 +88,24 @@ pub fn load_commit_details(path: &str, commit_hash: &str) -> Result<CommitDetail
     parse_commit_details(&metadata_output, &file_output, &status_output)
 }
 
+pub fn load_commit_file_diff(path: &str, commit_hash: &str, file_path: &str) -> Result<String> {
+    super::utils::validate_repo(path)?;
+    super::utils::run_git(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "show",
+            "--format=",
+            "--patch",
+            "--find-renames",
+            "--no-color",
+            commit_hash,
+            "--",
+            file_path,
+        ],
+    )
+}
+
 fn parse_status(output: &str, snapshot: &mut RepoSnapshot) {
     for line in output.lines() {
         if let Some(rest) = line.strip_prefix("## ") {

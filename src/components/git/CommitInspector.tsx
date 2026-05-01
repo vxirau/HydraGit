@@ -1,10 +1,13 @@
-import { useMemo, useState } from "react";
-import type { CommitDetails, CommitFileChange } from "../../types";
+import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type { CommitDetails, CommitFileChange, RepoTab } from "../../types";
 
 interface CommitInspectorProps {
   details?: CommitDetails;
   loading: boolean;
   onBack: () => void;
+  activeTab?: RepoTab | null;
+  activeProfileId?: string | null;
 }
 
 type CommitInspectorViewMode = "path" | "tree";
@@ -23,10 +26,58 @@ export function CommitInspector({
   details,
   loading,
   onBack,
+  activeTab,
+  activeProfileId,
 }: CommitInspectorProps) {
   const [viewMode, setViewMode] = useState<CommitInspectorViewMode>("tree");
   const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({});
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [fileDiff, setFileDiff] = useState<string>("");
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [diffError, setDiffError] = useState<string | null>(null);
   const tree = useMemo(() => buildCommitTree(details?.files ?? []), [details?.files]);
+
+  useEffect(() => {
+    setSelectedFile(null);
+    setFileDiff("");
+    setDiffError(null);
+  }, [details?.hash]);
+
+  useEffect(() => {
+    if (!selectedFile || !details || !activeTab || !activeProfileId) {
+      return;
+    }
+
+    let cancelled = false;
+    setDiffLoading(true);
+    setDiffError(null);
+
+    invoke<string>("load_commit_file_diff", {
+      profileId: activeProfileId,
+      repoPath: activeTab.path,
+      commitHash: details.hash,
+      filePath: selectedFile,
+    })
+      .then((patch) => {
+        if (!cancelled) {
+          setFileDiff(patch);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setDiffError(error instanceof Error ? error.message : String(error));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDiffLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFile, details?.hash, activeTab?.path, activeProfileId]);
 
   if (loading) {
     return (
@@ -67,18 +118,22 @@ export function CommitInspector({
           </div>
           <div className="commitInspectorAuthor">
             <strong>{details.author}</strong>
-            <span>{details.author_email}</span>
+            <span title={details.author_email}>{details.author_email}</span>
             <span>authored {details.date}</span>
           </div>
-          <div className="commitInspectorParents">
-            <span className="sectionTitle">Parents</span>
-            <strong>{details.parents.length ? details.parents.join(", ") : "Initial commit"}</strong>
-          </div>
+        </div>
+        <div className="commitInspectorParents">
+          <span className="commitInspectorParentLabel">Parents</span>
+          <span className="commitInspectorParentList" title={details.parents.join(", ")}>
+            {details.parents.length
+              ? details.parents.map((parent) => parent.slice(0, 8)).join(" · ")
+              : "Initial commit"}
+          </span>
         </div>
         <div className="commitInspectorStats">
           <span>{details.changed_files} files</span>
-          <span>+{details.additions} additions</span>
-          <span>-{details.deletions} deletions</span>
+          <span className="commitFileAdditions">+{details.additions}</span>
+          <span className="commitFileDeletions">-{details.deletions}</span>
         </div>
       </div>
 
@@ -108,7 +163,12 @@ export function CommitInspector({
         {viewMode === "path" ? (
           <div className="changeList">
             {details.files.map((file) => (
-              <div key={`${details.hash}-${file.path}`} className="changeRow commitFileRow">
+              <button
+                key={`${details.hash}-${file.path}`}
+                type="button"
+                className={`changeRow commitFileRow ${selectedFile === file.path ? "isSelected" : ""}`}
+                onClick={() => setSelectedFile(file.path)}
+              >
                 <div className="changeMeta">
                   <strong title={file.path}>{basename(file.path)}</strong>
                   <span className="changePath">{file.path}</span>
@@ -125,7 +185,7 @@ export function CommitInspector({
                   <span className="commitFileAdditions">+{file.additions}</span>
                   <span className="commitFileDeletions">-{file.deletions}</span>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         ) : (
@@ -136,6 +196,8 @@ export function CommitInspector({
                 node={node}
                 depth={0}
                 expandedPaths={expandedPaths}
+                selectedFile={selectedFile}
+                onSelectFile={setSelectedFile}
                 onToggleNode={(path) =>
                   setExpandedPaths((current) => ({
                     ...current,
@@ -147,35 +209,112 @@ export function CommitInspector({
           </div>
         )}
       </div>
+
+      {selectedFile ? (
+        <div className="panelSection commitInspectorDiff">
+          <div className="commitInspectorDiffHeader">
+            <div className="commitInspectorDiffTitle">
+              <span className="sectionTitle">Diff</span>
+              <strong title={selectedFile}>{selectedFile}</strong>
+            </div>
+            <button
+              type="button"
+              className="secondaryButton commitInspectorDiffClose"
+              onClick={() => setSelectedFile(null)}
+            >
+              Close
+            </button>
+          </div>
+          {diffLoading ? (
+            <p className="commitInspectorDiffMessage">Loading diff…</p>
+          ) : diffError ? (
+            <p className="commitInspectorDiffMessage isError">{diffError}</p>
+          ) : fileDiff.trim().length === 0 ? (
+            <p className="commitInspectorDiffMessage">
+              No textual diff (binary file or unchanged).
+            </p>
+          ) : (
+            <DiffView patch={fileDiff} />
+          )}
+        </div>
+      ) : null}
     </div>
   );
+}
+
+function DiffView({ patch }: { patch: string }) {
+  const lines = patch.split("\n");
+  return (
+    <pre className="commitDiffView">
+      {lines.map((line, index) => {
+        const cls = diffLineClass(line);
+        return (
+          <div key={index} className={`commitDiffLine ${cls}`}>
+            <span className="commitDiffLineText">{line || " "}</span>
+          </div>
+        );
+      })}
+    </pre>
+  );
+}
+
+function diffLineClass(line: string) {
+  if (line.startsWith("+++") || line.startsWith("---")) return "isFileMarker";
+  if (line.startsWith("@@")) return "isHunk";
+  if (line.startsWith("+")) return "isAddition";
+  if (line.startsWith("-")) return "isDeletion";
+  if (line.startsWith("diff ") || line.startsWith("index ")) return "isMeta";
+  return "";
 }
 
 function CommitTreeRow({
   node,
   depth,
   expandedPaths,
+  selectedFile,
+  onSelectFile,
   onToggleNode,
 }: {
   node: CommitTreeNode;
   depth: number;
   expandedPaths: Record<string, boolean>;
+  selectedFile: string | null;
+  onSelectFile: (path: string) => void;
   onToggleNode: (path: string) => void;
 }) {
   const isExpanded = expandedPaths[node.path] ?? depth === 0;
   const isDirectory = node.kind === "directory";
+  const isSelected = !isDirectory && selectedFile === node.path;
 
   return (
     <>
       <div
-        className={`workingTreeTreeRow commitInspectorTreeRow ${isDirectory ? "isDirectory" : "isFile"}`}
+        className={`workingTreeTreeRow commitInspectorTreeRow ${isDirectory ? "isDirectory" : "isFile"} ${isSelected ? "isSelected" : ""}`}
         style={{ paddingLeft: `${depth * 0.85 + 0.35}rem` }}
+        role={isDirectory ? undefined : "button"}
+        tabIndex={isDirectory ? undefined : 0}
+        onClick={() => {
+          if (isDirectory) {
+            onToggleNode(node.path);
+          } else if (node.file) {
+            onSelectFile(node.path);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (!isDirectory && (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            onSelectFile(node.path);
+          }
+        }}
       >
         {isDirectory ? (
           <button
             className="workingTreeTreeToggle"
             type="button"
-            onClick={() => onToggleNode(node.path)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleNode(node.path);
+            }}
             aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
           >
             {isExpanded ? "▾" : "▸"}
@@ -203,6 +342,8 @@ function CommitTreeRow({
               node={child}
               depth={depth + 1}
               expandedPaths={expandedPaths}
+              selectedFile={selectedFile}
+              onSelectFile={onSelectFile}
               onToggleNode={onToggleNode}
             />
           ))

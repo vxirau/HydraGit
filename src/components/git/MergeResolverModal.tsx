@@ -17,13 +17,19 @@ export function MergeResolverModal({
   onApplyChoice,
   onUpdateResult,
 }: MergeResolverModalProps) {
+  const conflictTotal = conflict.chunks.filter((chunk) => chunk.kind === "conflict").length;
+
   return (
     <div className="modalBackdrop mergeBackdrop" onClick={onClose}>
       <div className="mergeModal" onClick={(event) => event.stopPropagation()}>
         <div className="mergeHeader">
           <div>
-            <h3>Merge conflict resolver</h3>
+            <h3>Resolve Conflicts</h3>
             <p>{conflict.path}</p>
+          </div>
+          <div className="mergeSummary">
+            <span>{conflictTotal} conflict{conflictTotal === 1 ? "" : "s"}</span>
+            <span>{conflict.chunks.length} blocks</span>
           </div>
           <div className="mergeHeaderActions">
             <button className="secondaryButton" onClick={onClose}>
@@ -38,12 +44,6 @@ export function MergeResolverModal({
           </div>
         </div>
 
-        <div className="mergeLegend">
-          <span>Current</span>
-          <span>Result</span>
-          <span>Incoming</span>
-        </div>
-
         <div className="mergeContent">
           {conflict.chunks.map((chunk, index) =>
             chunk.kind === "context" ? (
@@ -54,7 +54,10 @@ export function MergeResolverModal({
             ) : (
               <section key={`conflict-${index}`} className="mergeChunk">
                 <div className="mergeChunkToolbar">
-                  <span>Conflict at line {chunk.start_line}</span>
+                  <div className="mergeChunkTitle">
+                    <span>Conflict at line {chunk.start_line}</span>
+                    <strong>{resultState(chunk.result, chunk.ours, chunk.theirs)}</strong>
+                  </div>
                   <div className="mergeButtons">
                     <button className="secondaryButton" onClick={() => onApplyChoice(index, "ours")}>
                       Accept Current
@@ -70,23 +73,25 @@ export function MergeResolverModal({
                     </button>
                   </div>
                 </div>
+                <div className="mergeLegend">
+                  <span>Current</span>
+                  <span>Result</span>
+                  <span>Incoming</span>
+                </div>
                 <div className="mergeColumns">
-                  <pre className="mergePane mergePaneOurs">
-                    <span>Current</span>
-                    <code>{chunk.ours || "\n"}</code>
-                  </pre>
+                  <MergeCodePane label="Current" className="mergePaneOurs" text={chunk.ours} />
                   <div className="mergePane mergePaneResult">
-                    <span>Result</span>
+                    <div className="mergePaneHeader">
+                      <span>Result</span>
+                      <small>Editable resolution</small>
+                    </div>
                     <textarea
                       value={chunk.result}
                       rows={Math.max(6, chunk.result.split("\n").length + 1)}
                       onChange={(event) => onUpdateResult(index, event.target.value)}
                     />
                   </div>
-                  <pre className="mergePane mergePaneTheirs">
-                    <span>Incoming</span>
-                    <code>{chunk.theirs || "\n"}</code>
-                  </pre>
+                  <MergeCodePane label="Incoming" className="mergePaneTheirs" text={chunk.theirs} />
                 </div>
                 {chunk.base ? (
                   <details className="mergeBase">
@@ -103,4 +108,45 @@ export function MergeResolverModal({
       </div>
     </div>
   );
+}
+
+function MergeCodePane({
+  label,
+  text,
+  className,
+}: {
+  label: string;
+  text: string;
+  className: string;
+}) {
+  const lines = text.split("\n");
+  return (
+    <pre className={`mergePane ${className}`}>
+      <div className="mergePaneHeader">
+        <span>{label}</span>
+        <small>{Math.max(0, lines.length - 1)} lines</small>
+      </div>
+      <code>
+        {lines.map((line, index) => (
+          <span key={`${label}-${index}`} className="mergeCodeLine">
+            <span className="mergeLineNumber">{index + 1}</span>
+            <span className="mergeLineText">{line || " "}</span>
+          </span>
+        ))}
+      </code>
+    </pre>
+  );
+}
+
+function resultState(result: string, ours: string, theirs: string) {
+  if (result === ours) {
+    return "Current selected";
+  }
+  if (result === theirs) {
+    return "Incoming selected";
+  }
+  if (result === `${ours}${theirs}`) {
+    return "Both selected";
+  }
+  return "Manual edit";
 }
