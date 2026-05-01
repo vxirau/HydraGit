@@ -393,6 +393,52 @@ pub async fn unstage_file_change(
 }
 
 #[tauri::command]
+pub async fn stash_changes(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(
+        state,
+        profile_id,
+        repo_path,
+        |identity, repo_path, preferences| {
+            staging::stash(
+                &repo_path,
+                &identity,
+                SnapshotOptions {
+                    commit_limit: preferences.graph_commit_limit,
+                },
+            )
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn pop_stash(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(
+        state,
+        profile_id,
+        repo_path,
+        |identity, repo_path, preferences| {
+            staging::pop_stash(
+                &repo_path,
+                &identity,
+                SnapshotOptions {
+                    commit_limit: preferences.graph_commit_limit,
+                },
+            )
+        },
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn checkout_branch(
     state: State<'_, AppState>,
     profile_id: String,

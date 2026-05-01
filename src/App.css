@@ -475,6 +475,16 @@ select:focus {
   font-size: 0.9rem;
 }
 
+.chromeIconButton svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .chromeIconButton:hover {
   border-color: rgba(101, 244, 173, 0.3);
   background: rgba(101, 244, 173, 0.08);
@@ -3031,4 +3041,489 @@ select:focus {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* Native desktop density pass */
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --bg: #1b1d23;
+  --bg-soft: #22252c;
+  --panel: #242832;
+  --panel-strong: #2b303b;
+  --panel-border: #383d48;
+  --line-strong: #454b58;
+  --muted: #8f96a3;
+  --text: #e7eaf0;
+  --text-muted: #aeb5c1;
+  --accent: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --success: #73d18f;
+  --danger: #ff7f7f;
+  --shadow: none;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 7px;
+}
+
+body {
+  background: var(--bg);
+  font-size: 13px;
+}
+
+input,
+textarea,
+select {
+  border-radius: var(--radius-sm);
+  background: #1c2028;
+}
+
+.shell {
+  padding: 0;
+  gap: 0;
+  background: var(--bg);
+}
+
+.shellGlow,
+.heroOrb {
+  display: none;
+}
+
+.topChrome,
+.commandBar,
+.sidebar,
+.centerPane,
+.newTabPanel,
+.newTabAside,
+.sidebarRail {
+  background: var(--panel);
+  border-color: var(--panel-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.topChrome {
+  min-height: 2.4rem;
+  padding: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: #262a33;
+}
+
+.topChromeActions {
+  padding-right: 0.45rem;
+}
+
+.profileMenuTrigger,
+.chromeIconButton,
+.repoNewTab,
+.repoTabMenuTrigger {
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.chromeIconButton {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+
+.repoRail {
+  min-height: 2.4rem;
+}
+
+.repoTabs {
+  gap: 0;
+  padding: 0;
+}
+
+.repoTab {
+  min-width: 11rem;
+  min-height: 2.4rem;
+  max-width: min(16rem, 30vw);
+  padding: 0 0.2rem 0 0.5rem;
+  border-width: 0 1px 0 0;
+  border-color: #1f2229;
+  border-radius: 0;
+  background: #262a33;
+}
+
+.repoTab.isActive {
+  transform: none;
+  background: #303542;
+  border-color: #1f2229;
+}
+
+.repoTabButton {
+  min-height: 2.35rem;
+  padding: 0 0.24rem;
+  font-size: 0.85rem;
+}
+
+.repoTabClose {
+  min-height: 1.55rem;
+  padding: 0.24rem 0.42rem;
+  border-radius: var(--radius-sm);
+}
+
+.repoNewTab,
+.repoTabMenuTrigger {
+  width: 2rem;
+  height: 2rem;
+  border-style: solid;
+}
+
+.workspaceShell {
+  gap: 0;
+}
+
+.commandBar {
+  min-height: 3rem;
+  padding: 0 0.55rem;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  gap: 0.6rem;
+  background: #2b3039;
+}
+
+.contextPill,
+.commandSearch {
+  border-radius: var(--radius-sm);
+  background: #242832;
+}
+
+.contextPill {
+  min-width: 15rem;
+  padding: 0.32rem 0.52rem;
+}
+
+.contextIcon {
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: var(--radius-sm);
+}
+
+.commandActionButton {
+  min-width: 3.35rem;
+  min-height: 2.7rem;
+  padding: 0.2rem 0.42rem;
+}
+
+.commandActionButton:hover,
+.chromeIconButton:hover,
+.repoTab:hover,
+.historyRow:hover,
+.changeRow:hover {
+  transform: none;
+}
+
+.commandActionLabel {
+  font-size: 0.64rem;
+}
+
+.workspace {
+  grid-template-columns: minmax(14.5rem, 18.5rem) minmax(0, 1fr) minmax(21rem, 26rem);
+  gap: 0;
+  background: var(--bg);
+}
+
+.workspace.isSidebarCollapsed {
+  grid-template-columns: 2.8rem minmax(0, 1fr) minmax(21rem, 26rem);
+}
+
+.sidebar,
+.centerPane {
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+  padding: 0.65rem;
+}
+
+.rightPane {
+  border-right: 0;
+}
+
+.leftPane {
+  padding: 0;
+}
+
+.repoSidebarShell {
+  border-radius: 0;
+  background: #22262f;
+}
+
+.repoSidebarHeader {
+  align-items: center;
+  padding: 0.7rem 0.75rem;
+  border-bottom-color: #343946;
+}
+
+.repoSidebarRepoMeta {
+  display: grid;
+  gap: 0.16rem;
+  min-width: 0;
+}
+
+.repoSidebarRepoMeta strong,
+.repoSidebarRepoMeta span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.repoSidebarRepoMeta strong {
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.repoSidebarRepoMeta span:last-child {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.repoSidebarFilter {
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid #343946;
+}
+
+.repoSidebarFilter input,
+.branchCreateInput {
+  background: #1c2028;
+}
+
+.repoSidebarSectionSummary {
+  padding: 0.66rem 0.78rem;
+}
+
+.repoSidebarSectionTitle,
+.sectionTitle,
+.repoSidebarLabel {
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+.branchCreateRow {
+  padding: 0 0.5rem 0.55rem;
+}
+
+.branchCreateButton,
+.sidebarRailButton,
+.repoSidebarCollapseButton {
+  border-radius: var(--radius-sm);
+}
+
+.centerPane {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  background: #1f232b;
+}
+
+.centerPane > .panelHeader {
+  min-height: 2.1rem;
+  padding: 0 0.7rem;
+  border-bottom: 1px solid var(--panel-border);
+  background: #252a33;
+}
+
+.centerPane > .panelHeader h2,
+.rightPane .panelHeader h2 {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.historyTableHeader {
+  border-radius: 0;
+  border-width: 0 0 1px;
+  background: #242832;
+}
+
+.historyTable {
+  border-width: 0;
+  border-radius: 0;
+  background: #1f232b;
+}
+
+.historyRow,
+.historyTableHeader {
+  grid-template-columns: var(--branch-col-width, 11.5rem) var(--graph-col-width, 9rem) minmax(20rem, 1fr) 13rem 5.5rem;
+  padding: 0.28rem 0.62rem;
+}
+
+.historyTreeTable .historyRow {
+  min-height: 2.12rem;
+  border-top-color: rgba(255, 255, 255, 0.035);
+}
+
+.historyTreeTable .historyRow.isSelected {
+  background: rgba(56, 189, 248, 0.12);
+  border-left-color: var(--accent);
+}
+
+.graphTreeCell {
+  height: 2rem;
+}
+
+.historyCommit strong {
+  font-size: 0.78rem;
+}
+
+.historyRef {
+  min-height: 1rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.62rem;
+}
+
+.historyAvatar {
+  width: 1.18rem;
+  height: 1.18rem;
+}
+
+.rightPane {
+  gap: 0;
+  padding: 0;
+  background: #22262f;
+}
+
+.rightPane > .panelHeader {
+  min-height: 2.1rem;
+  padding: 0 0.7rem;
+  border-bottom: 1px solid var(--panel-border);
+  background: #252a33;
+}
+
+.rightPaneBody {
+  gap: 0.55rem;
+  padding: 0.65rem;
+}
+
+.panelSection,
+.repoMeta,
+.emptyPanel,
+.heroState,
+.changeRow,
+.branchRow,
+.recentRow,
+.newTabInfoCard {
+  border-radius: var(--radius-md);
+  background: #282d37;
+}
+
+.rightPane .panelSection {
+  border-radius: var(--radius-md);
+}
+
+.workingTreeViewToggle,
+.changeStatusBadge {
+  border-radius: var(--radius-sm);
+}
+
+.workingTreeViewToggle button {
+  border-radius: 3px;
+}
+
+.primaryButton {
+  color: #061017;
+  background: var(--accent);
+}
+
+.primaryButton:hover {
+  background: #63cffb;
+}
+
+.secondaryButton {
+  background: #242832;
+}
+
+.commitContextMenu,
+.profileMenuCard,
+.repoTabMenuCard,
+.branchMenuCard {
+  border-radius: var(--radius-lg);
+  background: #252a33;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  backdrop-filter: none;
+}
+
+.statusBar {
+  min-height: 1.45rem;
+  padding: 0 0.65rem;
+  border-top: 1px solid var(--panel-border);
+  background: #252a33;
+}
+
+.commandActionIcon svg,
+.contextIcon svg,
+.repoTabIcon svg,
+.repoSidebarSectionIcon svg,
+.branchIcon svg,
+.branchCurrentIndicator svg,
+.workingTreeNodeIcon svg {
+  vector-effect: non-scaling-stroke;
+}
+
+.graphTreeLine,
+.graphTreeCurve {
+  stroke-width: 2.35;
+}
+
+.graphTreeLine.isPassive,
+.graphTreeCurve.isCarry {
+  opacity: 0.64;
+}
+
+.graphTreeNodeButton {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1.5px #1f232b,
+    0 0 0 3px color-mix(in srgb, var(--node-accent, #38bdf8) 32%, transparent);
+}
+
+.graphTreeNodeButton:hover {
+  transform: scale(1.18);
+}
+
+.graphTreeNodeAvatar {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  object-fit: cover;
+  color: #fff;
+  font-size: 0.42rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.graphTreeNodeButton.isStale .graphTreeNodeAvatar {
+  opacity: 0.55;
+  filter: grayscale(0.75);
+}
+
+.historyCommit--tree {
+  padding-left: 0.78rem;
+}
+
+.historyCommit--tree::before {
+  opacity: 0.58;
+}
+
+.historyAuthorText strong {
+  font-size: 0.74rem;
+}
+
+.historyAuthorText span,
+.historyDate {
+  font-size: 0.61rem;
+}
+
+.workingTreeTreeRow {
+  min-height: 1.82rem;
+}
+
+.workingTreeInlineAction {
+  min-width: 4.3rem;
 }

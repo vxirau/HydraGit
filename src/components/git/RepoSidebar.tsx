@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { useDeferredValue, useMemo, useState } from "react";
-import type { BranchInfo, RepoSnapshot } from "../../types";
+import type { BranchInfo, RepoSnapshot, RepoTab } from "../../types";
 
 interface RepoSidebarProps {
   activeSnapshot?: RepoSnapshot;
+  activeTab: RepoTab | null;
   filter: string;
   onFilterChange: (value: string) => void;
   onCheckoutBranch: (branchName: string) => void;
@@ -13,6 +14,7 @@ interface RepoSidebarProps {
 
 export function RepoSidebar({
   activeSnapshot,
+  activeTab,
   filter,
   onFilterChange,
   onCheckoutBranch,
@@ -45,7 +47,12 @@ export function RepoSidebar({
 
   return (
     <aside className="repoSidebarShell">
-      <div className="repoSidebarHeader compact">
+      <div className="repoSidebarHeader">
+        <div className="repoSidebarRepoMeta">
+          <span className="repoSidebarLabel">repository</span>
+          <strong title={activeTab?.path ?? ""}>{activeTab?.name ?? "No repository"}</strong>
+          <span title={activeTab?.path ?? ""}>{activeTab?.path ?? "Open or clone a repository"}</span>
+        </div>
         <button
           className="repoSidebarCollapseButton"
           type="button"

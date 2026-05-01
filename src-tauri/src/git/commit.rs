@@ -10,6 +10,11 @@ pub fn commit(
     description: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return Err(anyhow!("Commit summary is required"));
+    }
+
     let repo = Repository::open(path)?;
     let mut index = repo.index()?;
     let tree_id = index.write_tree()?;
@@ -24,20 +29,17 @@ pub fn commit(
         Err(_) => None, // Initial commit has no parents
     };
 
-    // Build commit message
     let message = if description.trim().is_empty() {
         summary.to_owned()
     } else {
         format!("{}\n\n{}", summary, description)
     };
 
-    // Create signatures
     let author =
         if !identity.author_name.trim().is_empty() && !identity.author_email.trim().is_empty() {
-            Signature::new(
+            Signature::now(
                 &identity.author_name,
                 &identity.author_email,
-                &git2::Time::new(0, 0),
             )?
         } else {
             repo.signature()?
@@ -50,7 +52,7 @@ pub fn commit(
         None => vec![],
     };
 
-    let commit_id = repo.commit(
+    repo.commit(
         Some("HEAD"),
         &author,
         &committer,
@@ -58,9 +60,6 @@ pub fn commit(
         &tree,
         &parent_refs,
     )?;
-
-    // Update HEAD reference
-    repo.set_head_detached(commit_id)?;
 
     super::history::load_snapshot(path, options)
 }

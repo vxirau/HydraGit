@@ -12,6 +12,8 @@ interface CommandBarProps {
   onFetch: () => void;
   onPull: () => void;
   onPush: () => void;
+  onStash: () => void;
+  onPopStash: () => void;
   onStageAll: () => void;
   onCheckoutBranch: (branchName: string) => void;
   onCreateBranch: (branchName: string) => void;
@@ -26,6 +28,8 @@ export function CommandBar({
   onFetch,
   onPull,
   onPush,
+  onStash,
+  onPopStash,
   onStageAll,
   onCheckoutBranch,
   onCreateBranch,
@@ -162,6 +166,18 @@ export function CommandBar({
           disabled={isDetachedHead}
         />
         <ActionButton
+          label="Stash"
+          hint="Stash tracked and untracked working tree changes"
+          icon={<StashIcon />}
+          onClick={onStash}
+        />
+        <ActionButton
+          label="Pop"
+          hint="Apply the latest stash"
+          icon={<PopIcon />}
+          onClick={onPopStash}
+        />
+        <ActionButton
           label="Stage"
           hint="Stage all changes"
           icon={<StageIcon />}
@@ -248,6 +264,24 @@ function StageIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M6 6h12v12H6zM9 12l2 2 4-4" />
+    </svg>
+  );
+}
+
+function StashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 8h12l2 4-2 4H6l-2-4 2-4Z" />
+      <path d="M9 12h6M12 9v6" />
+    </svg>
+  );
+}
+
+function PopIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 16h12l2-4-2-4H6l-2 4 2 4Z" />
+      <path d="m12 7-3 3h6l-3-3Zm0 3v7" />
     </svg>
   );
 }

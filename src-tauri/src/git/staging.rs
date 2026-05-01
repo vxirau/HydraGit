@@ -6,66 +6,61 @@ use std::path::Path;
 
 pub fn stage_all(
     path: &str,
-    _identity: &GitIdentity,
+    identity: &GitIdentity,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    let repo = Repository::open(path)?;
-    let mut index = repo.index()?;
-    index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
-    index.write()?;
+    super::utils::run_git(Some(path), identity, ["add", "-A"])?;
     super::history::load_snapshot(path, options)
 }
 
 pub fn stage_file(
     path: &str,
-    _identity: &GitIdentity,
+    identity: &GitIdentity,
     file: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
-    let repo = Repository::open(path)?;
-    let mut index = repo.index()?;
-    index.add_path(Path::new(file))?;
-    index.write()?;
+    super::utils::run_git(Some(path), identity, ["add", "--", file])?;
     super::history::load_snapshot(path, options)
 }
 
 pub fn unstage_file(
     path: &str,
-    _identity: &GitIdentity,
+    identity: &GitIdentity,
     file: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
     let repo = Repository::open(path)?;
-    let head = repo.head()?;
-    let head_commit = repo.find_commit(head.target().ok_or_else(|| anyhow!("No HEAD commit"))?)?;
-    let head_tree = head_commit.tree()?;
-    let mut index = repo.index()?;
-    let file_path = Path::new(file);
-
-    // Get the entry from HEAD tree and convert to index entry
-    if let Ok(tree_entry) = head_tree.get_path(file_path) {
-        let object = tree_entry.to_object(&repo)?;
-        if let Some(blob) = object.as_blob() {
-            let index_entry = git2::IndexEntry {
-                ctime: git2::IndexTime::new(0, 0),
-                mtime: git2::IndexTime::new(0, 0),
-                dev: 0,
-                ino: 0,
-                mode: tree_entry.filemode() as u32,
-                uid: 0,
-                gid: 0,
-                file_size: blob.content().len() as u32,
-                id: blob.id(),
-                flags: 0,
-                flags_extended: 0,
-                path: file.as_bytes().to_vec(),
-            };
-            index.add(&index_entry)?;
-        }
+    if repo.head().is_ok() {
+        super::utils::run_git(Some(path), identity, ["restore", "--staged", "--", file])?;
     } else {
-        index.remove_path(file_path)?;
+        super::utils::run_git(
+            Some(path),
+            identity,
+            ["rm", "--cached", "--ignore-unmatch", "--", file],
+        )?;
     }
-    index.write()?;
+    super::history::load_snapshot(path, options)
+}
+
+pub fn stash(
+    path: &str,
+    identity: &GitIdentity,
+    options: SnapshotOptions,
+) -> Result<RepoSnapshot> {
+    super::utils::run_git(
+        Some(path),
+        identity,
+        ["stash", "push", "--include-untracked", "-m", "HydraGit stash"],
+    )?;
+    super::history::load_snapshot(path, options)
+}
+
+pub fn pop_stash(
+    path: &str,
+    identity: &GitIdentity,
+    options: SnapshotOptions,
+) -> Result<RepoSnapshot> {
+    super::utils::run_git(Some(path), identity, ["stash", "pop"])?;
     super::history::load_snapshot(path, options)
 }
 

@@ -11,9 +11,10 @@ use crate::commands::{
     create_branch, create_profile, delete_profile, disconnect_integration, fetch_repo,
     generate_profile_ssh_key, get_state, init_repo, list_import_sources, load_commit_details,
     load_conflict_file, load_repo_snapshot, open_repo, preview_import, pull_repo, push_repo,
-    reorder_tab, reset_all_data, resolve_conflict_side, save_conflict_resolution, select_profile,
-    select_tab, stage_all_changes, stage_file_change, unstage_file_change, update_integration,
-    update_preferences, update_profile, update_profile_ssh,
+    pop_stash, reorder_tab, reset_all_data, resolve_conflict_side, save_conflict_resolution,
+    select_profile, select_tab, stage_all_changes, stage_file_change, stash_changes,
+    unstage_file_change, update_integration, update_preferences, update_profile,
+    update_profile_ssh,
 };
 use crate::state::AppState;
 use tauri::image::Image;
@@ -152,6 +153,8 @@ pub fn run() {
             stage_all_changes,
             stage_file_change,
             unstage_file_change,
+            stash_changes,
+            pop_stash,
             checkout_branch,
             checkout_commit,
             create_branch,

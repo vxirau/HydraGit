@@ -54,7 +54,23 @@ pub fn push(
     identity: &GitIdentity,
     options: super::SnapshotOptions,
 ) -> Result<super::RepoSnapshot> {
-    run_git(Some(path), identity, ["push"])?;
+    let current_branch = run_git(Some(path), identity, ["branch", "--show-current"])?;
+    if current_branch.trim().is_empty() {
+        return Err(anyhow!("Cannot push while HEAD is detached"));
+    }
+
+    let has_upstream = run_git(
+        Some(path),
+        identity,
+        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )
+    .is_ok();
+
+    if has_upstream {
+        run_git(Some(path), identity, ["push"])?;
+    } else {
+        run_git(Some(path), identity, ["push", "-u", "origin", "HEAD"])?;
+    }
     super::history::load_snapshot(path, options)
 }
 
@@ -64,6 +80,20 @@ pub fn pull(
     options: super::SnapshotOptions,
     auto_prune: bool,
 ) -> Result<super::RepoSnapshot> {
+    let current_branch = run_git(Some(path), identity, ["branch", "--show-current"])?;
+    if current_branch.trim().is_empty() {
+        return Err(anyhow!("Cannot pull while HEAD is detached"));
+    }
+
+    run_git(
+        Some(path),
+        identity,
+        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )
+    .with_context(|| {
+        "Current branch has no upstream. Push it first or set an upstream branch before pulling."
+    })?;
+
     let args = if auto_prune {
         vec!["pull", "--prune", "--no-rebase"]
     } else {

@@ -21,7 +21,7 @@ const lanePalette = [
 const graphMetrics = {
   rowHeight: 36,
   laneStep: 22,
-  nodeSize: 14,
+  nodeSize: 18,
 };
 
 interface CommitGraphProps {
@@ -489,7 +489,11 @@ function GraphTreeCell({
         onClick={(event) => event.stopPropagation()}
         title={`${row.entry.hash} · ${row.entry.subject}`}
       >
-        <span className={classNames("graphTreeNodeCore", row.has_stale_ref ? "isStale" : "")} />
+        <AuthorAvatar
+          className="graphTreeNodeAvatar"
+          author={row.entry.author}
+          authorEmail={row.entry.author_email}
+        />
       </button>
     </div>
   );

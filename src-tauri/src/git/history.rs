@@ -3,6 +3,7 @@ use crate::git::{
     HistoryRefKind, RepoSnapshot, SnapshotOptions,
 };
 use anyhow::{anyhow, Result};
+use std::collections::HashSet;
 
 pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapshot> {
     super::utils::validate_repo(path)?;
@@ -21,6 +22,8 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
             "refs/heads",
         ],
     )?;
+    let remotes_output =
+        super::utils::run_git(Some(path), &GitIdentity::default(), ["remote"])?;
     let history_output = super::utils::run_git(
         Some(path),
         &GitIdentity::default(),
@@ -30,6 +33,7 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
             "--decorate=short",
             "--date=short",
             "--all",
+            "--topo-order",
             "-n",
             &options.commit_limit.max(50).min(5000).to_string(),
             "--pretty=format:%x1f%h%x1f%H%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%d",
@@ -39,7 +43,7 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
     let mut snapshot = RepoSnapshot::default();
     parse_status(&status_output, &mut snapshot);
     snapshot.branches = parse_branches(&branches_output);
-    snapshot.history = parse_history(&history_output);
+    snapshot.history = parse_history(&history_output, &snapshot.branches, &remotes_output);
     Ok(snapshot)
 }
 
@@ -183,7 +187,17 @@ fn parse_branches(output: &str) -> Vec<BranchInfo> {
         .collect()
 }
 
-fn parse_history(output: &str) -> Vec<HistoryEntry> {
+fn parse_history(output: &str, branches: &[BranchInfo], remotes_output: &str) -> Vec<HistoryEntry> {
+    let local_branch_names = branches
+        .iter()
+        .map(|branch| branch.name.as_str())
+        .collect::<HashSet<_>>();
+    let remote_names = remotes_output
+        .lines()
+        .map(str::trim)
+        .filter(|remote| !remote.is_empty())
+        .collect::<HashSet<_>>();
+
     output
         .lines()
         .filter_map(|line| {
@@ -203,7 +217,7 @@ fn parse_history(output: &str) -> Vec<HistoryEntry> {
             let date = parts.next()?.to_owned();
             let subject = parts.next()?.to_owned();
             let decorations = parts.next().unwrap_or_default().trim().to_owned();
-            let refs = parse_refs(&decorations);
+            let refs = parse_refs(&decorations, &local_branch_names, &remote_names);
 
             Some(HistoryEntry {
                 graph,
@@ -244,7 +258,7 @@ fn parse_commit_details(
         .map(str::to_owned)
         .collect::<Vec<_>>();
     let decorations = parts.next().unwrap_or_default().trim().to_owned();
-    let refs = parse_refs(&decorations);
+    let refs = parse_refs(&decorations, &HashSet::new(), &HashSet::new());
 
     let mut status_by_path = std::collections::HashMap::new();
     for line in status_output.lines() {
@@ -330,7 +344,11 @@ fn decode_name_status(status: &str) -> String {
     }
 }
 
-fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
+fn parse_refs(
+    decorations: &str,
+    local_branch_names: &HashSet<&str>,
+    remote_names: &HashSet<&str>,
+) -> Vec<HistoryRef> {
     let trimmed = decorations
         .trim()
         .trim_start_matches('(')
@@ -350,7 +368,7 @@ fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
             if left == "HEAD" {
                 refs.push(HistoryRef {
                     name: right.trim().to_owned(),
-                    kind: classify_ref(right.trim()),
+                    kind: classify_ref(right.trim(), local_branch_names, remote_names),
                     current: true,
                 });
                 continue;
@@ -359,7 +377,7 @@ fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
             if left.ends_with("/HEAD") {
                 refs.push(HistoryRef {
                     name: right.trim().to_owned(),
-                    kind: classify_ref(right.trim()),
+                    kind: classify_ref(right.trim(), local_branch_names, remote_names),
                     current: false,
                 });
                 continue;
@@ -368,7 +386,7 @@ fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
 
         refs.push(HistoryRef {
             name: token.to_owned(),
-            kind: classify_ref(token),
+            kind: classify_ref(token, local_branch_names, remote_names),
             current: false,
         });
     }
@@ -376,7 +394,11 @@ fn parse_refs(decorations: &str) -> Vec<HistoryRef> {
     refs
 }
 
-fn classify_ref(token: &str) -> HistoryRefKind {
+fn classify_ref(
+    token: &str,
+    local_branch_names: &HashSet<&str>,
+    remote_names: &HashSet<&str>,
+) -> HistoryRefKind {
     if token == "HEAD" {
         HistoryRefKind::Head
     } else if let Some(rest) = token.strip_prefix("tag: ") {
@@ -385,11 +407,16 @@ fn classify_ref(token: &str) -> HistoryRefKind {
         } else {
             HistoryRefKind::Other
         }
-    } else if token.contains('/') {
+    } else if local_branch_names.contains(token) {
+        HistoryRefKind::LocalBranch
+    } else if token
+        .split_once('/')
+        .is_some_and(|(remote, _)| remote_names.contains(remote))
+    {
         HistoryRefKind::RemoteBranch
     } else if token
         .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/'))
     {
         HistoryRefKind::LocalBranch
     } else {

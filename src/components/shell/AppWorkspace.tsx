@@ -24,6 +24,8 @@ interface AppWorkspaceProps {
   onFetch: () => void;
   onPull: () => void;
   onPush: () => void;
+  onStash: () => void;
+  onPopStash: () => void;
   onStageAll: () => void;
   onCheckoutBranch: (branchName: string) => void;
   onCreateBranch: (branchName: string) => void;
@@ -77,6 +79,8 @@ export function AppWorkspace({
   onFetch,
   onPull,
   onPush,
+  onStash,
+  onPopStash,
   onStageAll,
   onCheckoutBranch,
   onCreateBranch,
@@ -140,6 +144,8 @@ export function AppWorkspace({
           onFetch={onFetch}
           onPull={onPull}
           onPush={onPush}
+          onStash={onStash}
+          onPopStash={onPopStash}
           onStageAll={onStageAll}
           onCheckoutBranch={onCheckoutBranch}
           onCreateBranch={onCreateBranch}
@@ -185,6 +191,7 @@ export function AppWorkspace({
           <aside className="sidebar leftPane">
             <RepoSidebar
               activeSnapshot={activeSnapshot}
+              activeTab={activeTab}
               filter={sidebarFilter}
               onFilterChange={onSidebarFilterChange}
               onCheckoutBranch={onCheckoutBranch}

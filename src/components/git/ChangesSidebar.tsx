@@ -51,6 +51,12 @@ export function ChangesSidebar({
 }: ChangesSidebarProps) {
   const [viewMode, setViewMode] = useState<WorkingTreeViewMode>("tree");
   const conflictCount = activeSnapshot?.conflicted.length ?? 0;
+  const canCommit =
+    !!activeTab &&
+    !!activeSnapshot &&
+    activeSnapshot.staged.length > 0 &&
+    commitMessage.trim().length > 0 &&
+    !isDetachedHead;
 
   return (
     <aside className="sidebar rightPane">
@@ -133,12 +139,7 @@ export function ChangesSidebar({
               />
               <button
                 className="primaryButton commitButton"
-                disabled={
-                  !activeTab ||
-                  !activeSnapshot ||
-                  activeSnapshot.staged.length === 0 ||
-                  isDetachedHead
-                }
+                disabled={!canCommit}
                 onClick={onCommit}
               >
                 Commit Staged Changes

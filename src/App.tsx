@@ -1177,6 +1177,12 @@ function App() {
           }
           void runRepoMutation("push_repo", {}, "Pushed branch");
         }}
+        onStash={() => {
+          void runRepoMutation("stash_changes", {}, "Stashed working tree");
+        }}
+        onPopStash={() => {
+          void runRepoMutation("pop_stash", {}, "Applied latest stash");
+        }}
         onStageAll={() => {
           void runRepoMutation("stage_all_changes", {}, "Staged all changes");
         }}
