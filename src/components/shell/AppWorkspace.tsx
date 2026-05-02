@@ -27,6 +27,7 @@ interface AppWorkspaceProps {
   onStash: () => void;
   onPopStash: () => void;
   onStageAll: () => void;
+  activeCommandAction: "refresh" | "fetch" | "pull" | "push" | "stash" | "pop" | "stage" | null;
   onCheckoutBranch: (branchName: string) => void;
   onCreateBranch: (branchName: string) => void;
   onSelectBranchTip: (commitHash: string) => void;
@@ -84,6 +85,7 @@ export function AppWorkspace({
   onStash,
   onPopStash,
   onStageAll,
+  activeCommandAction,
   onCheckoutBranch,
   onCreateBranch,
   onSelectBranchTip,
@@ -151,6 +153,7 @@ export function AppWorkspace({
           onStash={onStash}
           onPopStash={onPopStash}
           onStageAll={onStageAll}
+          activeCommandAction={activeCommandAction}
           onCheckoutBranch={onCheckoutBranch}
           onCreateBranch={onCreateBranch}
         />

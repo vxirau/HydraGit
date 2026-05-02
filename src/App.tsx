@@ -62,6 +62,7 @@ const emptyState: PersistedState = {
 const statusFallback = "HydraGit ready";
 const INITIAL_HISTORY_LIMIT = 120;
 const HISTORY_LIMIT_INCREMENT = 120;
+type CommandActionKey = "refresh" | "fetch" | "pull" | "push" | "stash" | "pop" | "stage";
 
 interface RepoLoadingOverlayState {
   title: string;
@@ -128,6 +129,7 @@ function App() {
   const [commitDetails, setCommitDetails] = useState<Record<string, CommitDetails>>({});
   const [loadingCommitHash, setLoadingCommitHash] = useState<string | null>(null);
   const [repoLoadingOverlay, setRepoLoadingOverlay] = useState<RepoLoadingOverlayState | null>(null);
+  const [activeCommandAction, setActiveCommandAction] = useState<CommandActionKey | null>(null);
   const repoLoadingTimeoutRef = useRef<number | null>(null);
   const { toasts, removeToast, toast } = useToast();
 
@@ -1053,6 +1055,18 @@ function App() {
     }
   }
 
+  async function runCommandAction(action: CommandActionKey, task: () => Promise<void>) {
+    if (activeCommandAction) {
+      return;
+    }
+    setActiveCommandAction(action);
+    try {
+      await task();
+    } finally {
+      setActiveCommandAction((current) => (current === action ? null : current));
+    }
+  }
+
   async function openConflictResolver(filePath: string) {
     const profile = activeProfile;
     const tab = activeTab;
@@ -1213,34 +1227,49 @@ function App() {
         commitSearch={commitSearch}
         onCommitSearchChange={setCommitSearch}
         onRefresh={() => {
-          void refreshActiveTab();
+          void runCommandAction("refresh", async () => {
+            await refreshActiveTab();
+          });
         }}
         onFetch={() => {
-          void runRepoMutation("fetch_repo", {}, "Fetched remotes");
+          void runCommandAction("fetch", async () => {
+            await runRepoMutation("fetch_repo", {}, "Fetched remotes");
+          });
         }}
         onPull={() => {
-          if (detachedHead) {
-            setStatus("Pull is disabled while HEAD is detached. Checkout or create a branch first.");
-            return;
-          }
-          void runRepoMutation("pull_repo", {}, "Pulled upstream changes");
+          void runCommandAction("pull", async () => {
+            if (detachedHead) {
+              setStatus("Pull is disabled while HEAD is detached. Checkout or create a branch first.");
+              return;
+            }
+            await runRepoMutation("pull_repo", {}, "Pulled upstream changes");
+          });
         }}
         onPush={() => {
-          if (detachedHead) {
-            setStatus("Push is disabled while HEAD is detached. Checkout or create a branch first.");
-            return;
-          }
-          void runRepoMutation("push_repo", {}, "Pushed branch");
+          void runCommandAction("push", async () => {
+            if (detachedHead) {
+              setStatus("Push is disabled while HEAD is detached. Checkout or create a branch first.");
+              return;
+            }
+            await runRepoMutation("push_repo", {}, "Pushed branch");
+          });
         }}
         onStash={() => {
-          void runRepoMutation("stash_changes", {}, "Stashed working tree");
+          void runCommandAction("stash", async () => {
+            await runRepoMutation("stash_changes", {}, "Stashed working tree");
+          });
         }}
         onPopStash={() => {
-          void runRepoMutation("pop_stash", {}, "Applied latest stash");
+          void runCommandAction("pop", async () => {
+            await runRepoMutation("pop_stash", {}, "Applied latest stash");
+          });
         }}
         onStageAll={() => {
-          void runRepoMutation("stage_all_changes", {}, "Staged all changes");
+          void runCommandAction("stage", async () => {
+            await runRepoMutation("stage_all_changes", {}, "Staged all changes");
+          });
         }}
+        activeCommandAction={activeCommandAction}
         onCheckoutBranch={(branchName) => {
           void runRepoMutation("checkout_branch", { branchName }, `Checked out ${branchName}`);
         }}

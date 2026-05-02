@@ -15,6 +15,7 @@ interface CommandBarProps {
   onStash: () => void;
   onPopStash: () => void;
   onStageAll: () => void;
+  activeCommandAction: "refresh" | "fetch" | "pull" | "push" | "stash" | "pop" | "stage" | null;
   onCheckoutBranch: (branchName: string) => void;
   onCreateBranch: (branchName: string) => void;
 }
@@ -31,6 +32,7 @@ export function CommandBar({
   onStash,
   onPopStash,
   onStageAll,
+  activeCommandAction,
   onCheckoutBranch,
   onCreateBranch,
 }: CommandBarProps) {
@@ -144,12 +146,14 @@ export function CommandBar({
           label="Refresh"
           hint="Reload repository state"
           icon={<RefreshIcon />}
+          loading={activeCommandAction === "refresh"}
           onClick={onRefresh}
         />
         <ActionButton
           label="Fetch"
           hint="Fetch from all remotes"
           icon={<FetchIcon />}
+          loading={activeCommandAction === "fetch"}
           onClick={onFetch}
         />
         <ActionButton
@@ -160,6 +164,7 @@ export function CommandBar({
               : "Fetch and integrate upstream changes"
           }
           icon={<PullIcon />}
+          loading={activeCommandAction === "pull"}
           onClick={onPull}
           disabled={isDetachedHead}
         />
@@ -171,6 +176,7 @@ export function CommandBar({
               : "Push current branch"
           }
           icon={<PushIcon />}
+          loading={activeCommandAction === "push"}
           onClick={onPush}
           disabled={isDetachedHead}
         />
@@ -178,18 +184,21 @@ export function CommandBar({
           label="Stash"
           hint="Stash tracked and untracked working tree changes"
           icon={<StashIcon />}
+          loading={activeCommandAction === "stash"}
           onClick={onStash}
         />
         <ActionButton
           label="Pop"
           hint="Apply the latest stash"
           icon={<PopIcon />}
+          loading={activeCommandAction === "pop"}
           onClick={onPopStash}
         />
         <ActionButton
           label="Stage"
           hint="Stage all changes"
           icon={<StageIcon />}
+          loading={activeCommandAction === "stage"}
           onClick={onStageAll}
         />
       </div>
@@ -214,18 +223,31 @@ function ActionButton({
   icon,
   onClick,
   disabled = false,
+  loading = false,
 }: {
   label: string;
   hint: string;
   icon: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  loading?: boolean;
 }) {
   return (
-    <button className="commandActionButton" onClick={onClick} title={hint} disabled={disabled}>
-      <span className="commandActionIcon">{icon}</span>
+    <button className="commandActionButton" onClick={onClick} title={hint} disabled={disabled || loading}>
+      <span className={`commandActionIcon ${loading ? "isSpinning" : ""}`}>
+        {loading ? <SpinnerIcon /> : icon}
+      </span>
       <span className="commandActionLabel">{label}</span>
     </button>
+  );
+}
+
+function SpinnerIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" opacity="0.25" />
+      <path d="M12 4a8 8 0 0 1 8 8" />
+    </svg>
   );
 }
 

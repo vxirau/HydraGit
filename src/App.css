@@ -998,6 +998,10 @@ select:focus {
   background: transparent;
 }
 
+.commandActionIcon.isSpinning svg {
+  animation: loadingSpin 0.9s linear infinite;
+}
+
 .commandActionButton:hover .commandActionIcon,
 .commandActionButton:focus-visible .commandActionIcon,
 .contextPill:hover .contextIcon {
