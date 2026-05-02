@@ -32,6 +32,21 @@ pub fn read_repo_config_value(path: &str, key: &str) -> Result<Option<String>> {
     }
 }
 
+pub fn sync_repo_identity(path: &str, identity: &GitIdentity) -> Result<()> {
+    let repo = Repository::open(path)?;
+    let mut config = repo.config()?;
+
+    if !identity.author_name.trim().is_empty() {
+        config.set_str("user.name", identity.author_name.trim())?;
+    }
+
+    if !identity.author_email.trim().is_empty() {
+        config.set_str("user.email", identity.author_email.trim())?;
+    }
+
+    Ok(())
+}
+
 pub fn fetch(
     path: &str,
     identity: &GitIdentity,

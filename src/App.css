@@ -635,6 +635,11 @@ select:focus {
   stroke-linejoin: round;
 }
 
+.repoTabIcon svg {
+  fill: currentColor;
+  stroke: none;
+}
+
 .repoTabLabel,
 .changeRow strong,
 .historyCommit strong,
@@ -2336,7 +2341,7 @@ select:focus {
   background: transparent;
   transform: none;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .historyTreeTable .historyRow::before {
@@ -3371,7 +3376,7 @@ select:focus {
 }
 
 .toast--info .toastIcon {
-  color: #65c8f4;
+  color: var(--accent);
 }
 
 .toastMessage {
@@ -3848,10 +3853,10 @@ select {
   width: 18px;
   height: 18px;
   border-width: 2px;
-  overflow: hidden;
+  overflow: visible;
   box-shadow:
     0 0 0 1.5px #1f232b,
-    0 0 0 3px color-mix(in srgb, var(--node-accent, #38bdf8) 32%, transparent);
+    0 0 0 3px color-mix(in srgb, var(--node-accent, #73d18f) 32%, transparent);
 }
 
 .graphTreeNodeButton::after {
@@ -3875,7 +3880,7 @@ select {
   text-align: left;
   pointer-events: none;
   opacity: 0;
-  z-index: 20;
+  z-index: 200;
   transition:
     opacity 120ms ease,
     transform 120ms ease;

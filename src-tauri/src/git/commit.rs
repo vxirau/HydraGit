@@ -35,15 +35,19 @@ pub fn commit(
         format!("{}\n\n{}", summary, description)
     };
 
-    let author =
-        if !identity.author_name.trim().is_empty() && !identity.author_email.trim().is_empty() {
-            Signature::now(
-                &identity.author_name,
-                &identity.author_email,
-            )?
-        } else {
-            repo.signature()?
-        };
+    let repo_signature = repo.signature()?;
+    let resolved_author_name = if identity.author_name.trim().is_empty() {
+        repo_signature.name().unwrap_or_default().trim()
+    } else {
+        identity.author_name.trim()
+    };
+    let resolved_author_email = if identity.author_email.trim().is_empty() {
+        repo_signature.email().unwrap_or_default().trim()
+    } else {
+        identity.author_email.trim()
+    };
+
+    let author = Signature::now(resolved_author_name, resolved_author_email)?;
     let committer = author.clone();
 
     // Create the commit with parent references

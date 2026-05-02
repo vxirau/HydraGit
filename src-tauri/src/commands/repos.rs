@@ -628,8 +628,11 @@ where
         )
     };
 
-    tauri::async_runtime::spawn_blocking(move || operation(identity, repo_path, preferences))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        utils::sync_repo_identity(&repo_path, &identity)?;
+        operation(identity, repo_path, preferences)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
 }
