@@ -3,6 +3,9 @@
 @import url("./styles/modals.css");
 @import url("./styles/responsive.css");
 
+
+
+
 :root {
   font-family: "Space Grotesk", "Helvetica Neue", sans-serif;
   font-size: 14px;
@@ -10,6 +13,7 @@
   color-scheme: dark;
   color: #f4f7f6;
   background:
+
     radial-gradient(circle at top left, rgba(101, 244, 173, 0.09), transparent 22%),
     radial-gradient(circle at 85% 16%, rgba(101, 244, 173, 0.07), transparent 16%),
     linear-gradient(180deg, #0a0d0c 0%, #060807 52%, #090c0b 100%);
