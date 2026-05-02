@@ -312,7 +312,13 @@ function App() {
   async function refreshSnapshot(
     profile: Profile,
     tab: RepoTab,
-    options?: { overlayTitle?: string; overlayDetail?: string; commitLimit?: number; silent?: boolean },
+    options?: {
+      overlayTitle?: string;
+      overlayDetail?: string;
+      commitLimit?: number;
+      silent?: boolean;
+      background?: boolean;
+    },
   ) {
     try {
       if (options?.overlayTitle && options.overlayDetail) {
@@ -321,7 +327,9 @@ function App() {
           detail: options.overlayDetail,
         });
       }
-      setLoadingSnapshot(tab.id);
+      if (!options?.background) {
+        setLoadingSnapshot(tab.id);
+      }
       const snapshot = await invoke<RepoSnapshot>("load_repo_snapshot", {
         profileId: profile.id,
         repoPath: tab.path,
@@ -337,12 +345,50 @@ function App() {
         setStatus(`Refreshed ${tab.name}`);
       }
     } catch (error) {
-      setStatus(renderError(`Failed to refresh ${tab.name}`, error));
+      if (!options?.silent) {
+        setStatus(renderError(`Failed to refresh ${tab.name}`, error));
+      }
     } finally {
       endRepoLoadingOverlay();
-      setLoadingSnapshot((current) => (current === tab.id ? null : current));
+      if (!options?.background) {
+        setLoadingSnapshot((current) => (current === tab.id ? null : current));
+      }
     }
   }
+
+  useEffect(() => {
+    if (!activeProfile || !activeTab || activeConflict) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+
+    const tick = async () => {
+      if (cancelled || inFlight || document.hidden) {
+        return;
+      }
+
+      inFlight = true;
+      try {
+        await refreshSnapshot(activeProfile, activeTab, {
+          silent: true,
+          background: true,
+        });
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void tick();
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [activeProfile, activeTab, activeConflict]);
 
   async function selectCommit(entryHash: string) {
     const tab = activeTab;
@@ -428,7 +474,7 @@ function App() {
     try {
       setSavingProfiles(true);
       const nextState = await invoke<PersistedState>("update_profile", {
-        input: { profileId, ...input },
+        input: { profile_id: profileId, ...input },
       });
       startTransition(() => {
         setState(nextState);
@@ -474,7 +520,7 @@ function App() {
     try {
       setSavingSsh(true);
       const nextState = await invoke<PersistedState>("update_profile_ssh", {
-        input: { profileId, ...input },
+        input: { profile_id: profileId, ...input },
       });
       startTransition(() => {
         setState(nextState);
@@ -506,7 +552,7 @@ function App() {
     try {
       setSavingIntegrations(true);
       const nextState = await invoke<PersistedState>("update_integration", {
-        input: { profileId, ...input },
+        input: { profile_id: profileId, ...input },
       });
       startTransition(() => {
         setState(nextState);
@@ -523,7 +569,7 @@ function App() {
     try {
       setSavingIntegrations(true);
       const nextState = await invoke<PersistedState>("disconnect_integration", {
-        input: { profileId, provider },
+        input: { profile_id: profileId, provider },
       });
       startTransition(() => {
         setState(nextState);
