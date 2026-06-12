@@ -152,6 +152,7 @@ export interface HistoryEntry {
   author_email: string;
   date: string;
   subject: string;
+  body_summary: string;
   decorations: string;
   refs: HistoryRef[];
 }
@@ -172,6 +173,7 @@ export interface HistoryRef {
 export interface FileChange {
   path: string;
   status: string;
+  kind: "file" | "directory" | "submodule";
 }
 
 export interface CommitFileChange {
@@ -203,6 +205,7 @@ export interface RepoSnapshot {
   ahead: number;
   behind: number;
   branches: BranchInfo[];
+  remote_branches: BranchInfo[];
   history: HistoryEntry[];
   staged: FileChange[];
   unstaged: FileChange[];

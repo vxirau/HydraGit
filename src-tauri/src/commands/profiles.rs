@@ -1,7 +1,7 @@
 use crate::models::{
-    default_integrations, CreateProfileInput, DisconnectIntegrationInput, PersistedState, Profile,
-    ProviderIntegration, UpdateIntegrationInput, UpdateProfileInput, UpdateProfileSshInput,
-    ALL_INTEGRATION_PROVIDERS,
+    ALL_INTEGRATION_PROVIDERS, CreateProfileInput, DisconnectIntegrationInput, PersistedState,
+    Profile, ProviderIntegration, UpdateIntegrationInput, UpdateProfileInput,
+    UpdateProfileSshInput, default_integrations,
 };
 use crate::ssh;
 use crate::state::AppState;

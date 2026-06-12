@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CommitDetails, CommitFileChange, RepoTab } from "../../types";
+import { DiffView } from "./DiffView";
 
 interface CommitInspectorProps {
   details?: CommitDetails;
@@ -240,31 +241,6 @@ export function CommitInspector({
       ) : null}
     </div>
   );
-}
-
-function DiffView({ patch }: { patch: string }) {
-  const lines = patch.split("\n");
-  return (
-    <pre className="commitDiffView">
-      {lines.map((line, index) => {
-        const cls = diffLineClass(line);
-        return (
-          <div key={index} className={`commitDiffLine ${cls}`}>
-            <span className="commitDiffLineText">{line || " "}</span>
-          </div>
-        );
-      })}
-    </pre>
-  );
-}
-
-function diffLineClass(line: string) {
-  if (line.startsWith("+++") || line.startsWith("---")) return "isFileMarker";
-  if (line.startsWith("@@")) return "isHunk";
-  if (line.startsWith("+")) return "isAddition";
-  if (line.startsWith("-")) return "isDeletion";
-  if (line.startsWith("diff ") || line.startsWith("index ")) return "isMeta";
-  return "";
 }
 
 function CommitTreeRow({

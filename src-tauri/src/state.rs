@@ -3,7 +3,7 @@ use crate::models::{PersistedState, RecentRepo, RepoTab};
 use crate::ssh;
 use crate::storage;
 use crate::{APP_AUTHOR, APP_ORG};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use directories::ProjectDirs;
 use std::path::Path;
 use std::sync::Mutex;

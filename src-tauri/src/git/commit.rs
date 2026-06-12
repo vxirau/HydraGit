@@ -1,5 +1,5 @@
 use crate::git::{GitIdentity, RepoSnapshot, SnapshotOptions};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use git2::{Repository, Signature};
 use std::fs;
 

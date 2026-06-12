@@ -10,10 +10,14 @@ interface WorkingTreePanelProps {
   actionLabel: string;
   emptyLabel: string;
   viewMode: WorkingTreeViewMode;
+  selectedFilePath?: string | null;
   onViewModeChange: (mode: WorkingTreeViewMode) => void;
+  onSelectFile?: (file: FileChange) => void;
   onActionAll?: () => void;
   onActionFile: (filePath: string) => void;
   onActionPaths?: (filePaths: string[]) => void;
+  onDiscardPaths: (filePaths: string[]) => void;
+  onIgnorePath: (filePath: string) => void;
 }
 
 interface ContextMenuState {
@@ -26,9 +30,10 @@ interface TreeNode {
   id: string;
   name: string;
   path: string;
-  kind: "directory" | "file";
+  kind: "directory" | "file" | "submodule";
   children: TreeNode[];
   change?: FileChange;
+  fileCount: number;
   statusSummary: string;
 }
 
@@ -38,10 +43,14 @@ export function WorkingTreePanel({
   actionLabel,
   emptyLabel,
   viewMode,
+  selectedFilePath,
   onViewModeChange,
+  onSelectFile,
   onActionAll,
   onActionFile,
   onActionPaths,
+  onDiscardPaths,
+  onIgnorePath,
 }: WorkingTreePanelProps) {
   const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({});
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -143,7 +152,17 @@ export function WorkingTreePanel({
           {files.map((change) => (
             <div
               key={change.path}
-              className="changeRow workingTreePathRow"
+              className={`changeRow workingTreePathRow ${selectedFilePath === change.path ? "isSelected" : ""}`}
+              role={onSelectFile ? "button" : undefined}
+              tabIndex={onSelectFile ? 0 : undefined}
+              onClick={() => onSelectFile?.(change)}
+              onKeyDown={(event) => {
+                if (!onSelectFile || (event.key !== "Enter" && event.key !== " ")) {
+                  return;
+                }
+                event.preventDefault();
+                onSelectFile(change);
+              }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 setContextMenu({
@@ -153,9 +172,10 @@ export function WorkingTreePanel({
                     id: change.path,
                     name: basename(change.path),
                     path: change.path,
-                    kind: "file",
+                    kind: change.kind === "submodule" ? "submodule" : change.kind === "directory" ? "directory" : "file",
                     children: [],
                     change,
+                    fileCount: 1,
                     statusSummary: change.status,
                   },
                 });
@@ -166,7 +186,7 @@ export function WorkingTreePanel({
                 <span className="changePath">{change.path}</span>
                 <span className="workingTreeRowMeta">
                   <span className="workingTreeNodeIcon isLeaf">
-                    <FileIcon />
+                    <NodeIcon nodeKind={change.kind} />
                   </span>
                   <span className={`changeStatusBadge ${statusClassName(change.status)}`}>
                     {change.status}
@@ -175,7 +195,10 @@ export function WorkingTreePanel({
               </div>
               <button
                 className="secondaryButton sidebarActionButton"
-                onClick={() => onActionFile(change.path)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onActionFile(change.path);
+                }}
               >
                 {actionLabel}
               </button>
@@ -193,6 +216,10 @@ export function WorkingTreePanel({
               onToggleNode={toggleNode}
              onActionFile={onActionFile}
               onActionPaths={onActionPaths}
+              onDiscardPaths={onDiscardPaths}
+              onIgnorePath={onIgnorePath}
+              selectedFilePath={selectedFilePath}
+              onSelectFile={onSelectFile}
               actionLabel={actionLabel}
               onOpenContextMenu={(event, nextNode) => {
                 event.preventDefault();
@@ -224,12 +251,23 @@ export function WorkingTreePanel({
             >
               {actionLabel} file
             </button>
+          ) : contextMenu.node.kind === "submodule" ? (
+            <button
+              type="button"
+              className="commitContextMenuItem"
+              onClick={() => {
+                onActionFile(contextMenu.node.path);
+                setContextMenu(null);
+              }}
+            >
+              {actionLabel} submodule
+            </button>
           ) : onActionPaths ? (
             <button
               type="button"
               className="commitContextMenuItem"
               onClick={() => {
-                onActionPaths(collectLeafPaths(contextMenu.node));
+                onActionPaths(collectActionPaths(contextMenu.node));
                 setContextMenu(null);
               }}
             >
@@ -247,6 +285,31 @@ export function WorkingTreePanel({
               {expandedPaths[contextMenu.node.path] ? "Collapse folder" : "Expand folder"}
             </button>
           )}
+          <div className="commitContextMenuDivider" />
+          <button
+            type="button"
+            className="commitContextMenuItem"
+            onClick={() => {
+              const paths = collectActionPaths(contextMenu.node);
+              if (window.confirm(`Discard changes for ${paths.length === 1 ? paths[0] : `${paths.length} paths`}?`)) {
+                onDiscardPaths(paths);
+              }
+              setContextMenu(null);
+            }}
+          >
+            Discard changes
+          </button>
+          <button
+            type="button"
+            className="commitContextMenuItem"
+            onClick={() => {
+              onIgnorePath(contextMenu.node.path);
+              setContextMenu(null);
+            }}
+          >
+            Add to .gitignore
+          </button>
+          <div className="commitContextMenuDivider" />
           <button
             type="button"
             className="commitContextMenuItem"
@@ -270,6 +333,10 @@ function TreeRow({
   onToggleNode,
   onActionFile,
   onActionPaths,
+  onDiscardPaths,
+  onIgnorePath,
+  selectedFilePath,
+  onSelectFile,
   actionLabel,
   onOpenContextMenu,
 }: {
@@ -279,41 +346,72 @@ function TreeRow({
   onToggleNode: (path: string) => void;
   onActionFile: (filePath: string) => void;
   onActionPaths?: (filePaths: string[]) => void;
+  onDiscardPaths: (filePaths: string[]) => void;
+  onIgnorePath: (filePath: string) => void;
+  selectedFilePath?: string | null;
+  onSelectFile?: (file: FileChange) => void;
   actionLabel: string;
   onOpenContextMenu: (event: ReactMouseEvent<HTMLDivElement>, node: TreeNode) => void;
 }) {
   const isExpanded = expandedPaths[node.path] ?? depth === 0;
   const isDirectory = node.kind === "directory";
+  const isSelectableFile = !isDirectory && node.change;
+  const fileCountLabel = isDirectory
+    ? `${node.fileCount} ${node.fileCount === 1 ? "file" : "files"}`
+    : null;
 
   return (
     <>
       <div
-        className={`workingTreeTreeRow ${isDirectory ? "isDirectory" : "isFile"}`}
+        className={`workingTreeTreeRow ${isDirectory ? "isDirectory" : "isFile"} ${!isDirectory && selectedFilePath === node.path ? "isSelected" : ""}`}
         style={{ paddingLeft: `${depth * 0.85 + 0.35}rem` }}
+        role={isSelectableFile && onSelectFile ? "button" : undefined}
+        tabIndex={isSelectableFile && onSelectFile ? 0 : undefined}
+        onClick={() => {
+          if (!isDirectory && node.change) {
+            onSelectFile?.(node.change);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (isDirectory || !node.change || !onSelectFile || (event.key !== "Enter" && event.key !== " ")) {
+            return;
+          }
+          event.preventDefault();
+          onSelectFile(node.change);
+        }}
         onContextMenu={(event) => onOpenContextMenu(event, node)}
       >
         {isDirectory ? (
           <button
             className="workingTreeTreeToggle"
             type="button"
-            onClick={() => onToggleNode(node.path)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleNode(node.path);
+            }}
             aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
           >
-            {isExpanded ? "▾" : "▸"}
+            <TreeDisclosureIcon isExpanded={isExpanded} />
           </button>
         ) : (
           <span className="workingTreeTreeSpacer" />
         )}
         <span className="workingTreeNodeIcon">
-          {isDirectory ? <FolderIcon isExpanded={isExpanded} /> : <FileIcon />}
+          {isDirectory ? <FolderIcon isExpanded={isExpanded} /> : <NodeIcon nodeKind={node.kind} />}
         </span>
         <span className={`workingTreeTreeName ${isDirectory ? "" : "isLeaf"}`}>{node.name}</span>
-        <span className="workingTreeTreeStatus">{node.statusSummary}</span>
+        <span className="workingTreeTreeStatus">
+          {fileCountLabel ? <span className="workingTreeTreeCount">{fileCountLabel}</span> : null}
+          {node.statusSummary ? <span>{node.statusSummary}</span> : null}
+        </span>
         {!isDirectory ? (
           <button
             className="secondaryButton sidebarActionButton workingTreeInlineAction"
             type="button"
-            onClick={() => onActionFile(node.path)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onActionFile(node.path);
+            }}
           >
             {actionLabel}
           </button>
@@ -321,7 +419,10 @@ function TreeRow({
           <button
             className="secondaryButton sidebarActionButton workingTreeInlineAction"
             type="button"
-            onClick={() => onActionPaths(collectLeafPaths(node))}
+            onClick={(event) => {
+              event.stopPropagation();
+              onActionPaths(collectActionPaths(node));
+            }}
           >
             {actionLabel}
           </button>
@@ -338,6 +439,10 @@ function TreeRow({
               onToggleNode={onToggleNode}
               onActionFile={onActionFile}
               onActionPaths={onActionPaths}
+              onDiscardPaths={onDiscardPaths}
+              onIgnorePath={onIgnorePath}
+              selectedFilePath={selectedFilePath}
+              onSelectFile={onSelectFile}
               actionLabel={actionLabel}
               onOpenContextMenu={onOpenContextMenu}
             />
@@ -358,16 +463,18 @@ function buildTree(files: FileChange[]): TreeNode[] {
     segments.forEach((segment, index) => {
       currentPath = currentPath ? `${currentPath}/${segment}` : segment;
       const isLeaf = index === segments.length - 1;
+      const nodeKind = isLeaf ? change.kind : "directory";
       let existing = currentLevel.find((node) => node.name === segment);
 
       if (!existing) {
         existing = {
-          id: `${isLeaf ? "file" : "dir"}:${currentPath}`,
+          id: `${nodeKind}:${currentPath}`,
           name: segment,
           path: currentPath,
-          kind: isLeaf ? "file" : "directory",
+          kind: nodeKind,
           children: [],
           change: isLeaf ? change : undefined,
+          fileCount: isLeaf ? 1 : 0,
           statusSummary: isLeaf ? change.status : "",
         };
         currentLevel.push(existing);
@@ -396,14 +503,25 @@ function annotateNode(node: TreeNode): TreeNode {
   return {
     ...node,
     children,
-    statusSummary: summarizeChildren(children),
+    fileCount: children.length === 0 && node.change ? 1 : countLeafFiles(children),
+    statusSummary: children.length === 0 && node.change ? node.change.status : summarizeChildren(children),
   };
+}
+
+function countLeafFiles(children: TreeNode[]) {
+  let count = 0;
+  walkNodes(children, (node) => {
+    if (node.kind !== "directory") {
+      count += 1;
+    }
+  });
+  return count;
 }
 
 function summarizeChildren(children: TreeNode[]) {
   const counts = new Map<string, number>();
   walkNodes(children, (node) => {
-    if (node.kind === "file" && node.change) {
+    if (node.kind !== "directory" && node.change) {
       counts.set(node.change.status, (counts.get(node.change.status) ?? 0) + 1);
     }
   });
@@ -418,11 +536,18 @@ function summarizeChildren(children: TreeNode[]) {
 function collectLeafPaths(node: TreeNode) {
   const paths: string[] = [];
   walkNodes(node, (entry) => {
-    if (entry.kind === "file") {
+    if (entry.kind !== "directory" || entry.children.length === 0) {
       paths.push(entry.path);
     }
   });
   return paths;
+}
+
+function collectActionPaths(node: TreeNode) {
+  if (node.change || node.children.length === 0) {
+    return [node.path];
+  }
+  return collectLeafPaths(node);
 }
 
 function walkNodes(nodes: TreeNode[] | TreeNode, visit: (node: TreeNode) => void) {
@@ -469,10 +594,37 @@ function FolderIcon({ isExpanded }: { isExpanded: boolean }) {
   );
 }
 
+function TreeDisclosureIcon({ isExpanded }: { isExpanded: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d={isExpanded ? "M4 6.25 8 10l4-3.75" : "M6.25 4 10 8l-3.75 4"} />
+    </svg>
+  );
+}
+
+function NodeIcon({ nodeKind }: { nodeKind: FileChange["kind"] | TreeNode["kind"] }) {
+  if (nodeKind === "submodule") {
+    return <SubmoduleIcon />;
+  }
+  if (nodeKind === "directory") {
+    return <FolderIcon isExpanded={false} />;
+  }
+  return <FileIcon />;
+}
+
 function FileIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M7 3.5h7l4.5 4.5v11A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Zm6.5 1.8V9H17" />
+    </svg>
+  );
+}
+
+function SubmoduleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3.25 19.25 7.3v8.1L12 19.75 4.75 15.4V7.3L12 3.25Z" />
+      <path d="M12 11.5 19 7.5M12 11.5 5 7.5M12 11.5v8" />
     </svg>
   );
 }

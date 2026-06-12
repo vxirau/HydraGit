@@ -71,8 +71,8 @@ export function buildGraphLayout(history: HistoryEntry[], branches: BranchInfo[]
       .filter((ref) => branchSignals.stale_names.has(ref.name))
       .map((ref) => ref.name);
     const localRefNames = localRefs.map((ref) => ref.name);
-    const hasStaleRef = staleRefNames.length > 0 || currentLane.line_style === "stale";
-    const nodeLineStyle: GraphLineStyle = hasStaleRef ? "stale" : currentLane.line_style;
+    const hasStaleRef = staleRefNames.length > 0;
+    const nodeLineStyle: GraphLineStyle = hasStaleRef ? "stale" : "active";
     const hasLiveRef = localRefs.length > 0 || remoteRefs.length > 0;
     const transitions: GraphLayoutTransition[] = [];
     const after = before.filter((_, index) => index !== lane);
@@ -101,9 +101,7 @@ export function buildGraphLayout(history: HistoryEntry[], branches: BranchInfo[]
         const parentColor = existingIndex >= 0 ? after[existingIndex].color_index : nextColorIndex++;
         const parentLineStyle: GraphLineStyle = existingIndex >= 0
           ? after[existingIndex].line_style
-          : branchSignals.stale_tip_hashes.has(parent)
-            ? "stale"
-            : "active";
+          : "active";
         const transitionLineStyle = mergeLineStyles(nodeLineStyle, parentLineStyle);
 
         if (existingIndex === -1) {
@@ -241,7 +239,7 @@ function placePrimaryParent(
 }
 
 function mergeLineStyles(left: GraphLineStyle, right: GraphLineStyle): GraphLineStyle {
-  if (left === "stale" || right === "stale") {
+  if (left === "stale" && right === "stale") {
     return "stale";
   }
   return "active";

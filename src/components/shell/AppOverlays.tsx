@@ -288,7 +288,7 @@ export function AppOverlays({
               <div className="loadingGraphOrbit loadingGraphOrbitThree">
                 <span />
               </div>
-              <img src="/logo.png" alt="" className="loadingOverlayLogo" />
+              <img src="/hydragit.png" alt="" className="loadingOverlayLogo" />
             </div>
             <div className="loadingProgressRail" aria-hidden="true">
               <span />
@@ -307,7 +307,7 @@ export function AppOverlays({
             </button>
             <div className="aboutLogoWrap">
               <div className="aboutLogoGlow" />
-              <img src="/logo.png" alt="HydraGit" className="aboutLogo" />
+              <img src="/hydragit.png" alt="HydraGit" className="aboutLogo" />
             </div>
             <h2 className="aboutTitle">HydraGit</h2>
             <p className="aboutTagline">Multi-profile native Git workstation</p>

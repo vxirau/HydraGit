@@ -225,6 +225,9 @@ export function CommitGraph({
                 <strong>
                   <span>{row.entry.subject}</span>
                 </strong>
+                {row.entry.body_summary ? (
+                  <span className="historyCommitDescription">{row.entry.body_summary}</span>
+                ) : null}
               </div>
             </div>
 
@@ -523,10 +526,12 @@ function nodeTooltip(row: GraphLayoutRow) {
   const author = row.entry.author.trim();
   const email = row.entry.author_email.trim();
   const identity = author && email ? `${author} <${email}>` : author || email;
-
-  return identity
-    ? `${identity}\n${row.entry.hash} · ${row.entry.subject}`
+  const description = row.entry.body_summary.trim();
+  const message = description
+    ? `${row.entry.hash} · ${row.entry.subject}\n${description}`
     : `${row.entry.hash} · ${row.entry.subject}`;
+
+  return identity ? `${identity}\n${message}` : message;
 }
 
 function laneCenter(index: number, laneOffset = 0) {

@@ -3,9 +3,9 @@ pub mod repo;
 pub mod state;
 
 pub use profile::{
-    default_integrations, CreateProfileInput, DisconnectIntegrationInput, GitHost,
+    ALL_INTEGRATION_PROVIDERS, CreateProfileInput, DisconnectIntegrationInput, GitHost,
     IntegrationProvider, Profile, ProviderIntegration, RecentRepo, UpdateIntegrationInput,
-    UpdateProfileInput, UpdateProfileSshInput, ALL_INTEGRATION_PROVIDERS,
+    UpdateProfileInput, UpdateProfileSshInput, default_integrations,
 };
 pub use repo::RepoTab;
 pub use state::{AppPreferences, PersistedState, UpdatePreferencesInput};

@@ -1,6 +1,6 @@
 use crate::models::Profile;
 use crate::{APP_AUTHOR, APP_ORG};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use directories::ProjectDirs;
 use std::fs;
 use std::path::{Path, PathBuf};

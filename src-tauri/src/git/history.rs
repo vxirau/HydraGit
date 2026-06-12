@@ -1,18 +1,20 @@
 use crate::git::{
-    BranchInfo, CommitDetails, CommitFileChange, FileChange, GitIdentity, HistoryEntry, HistoryRef,
-    HistoryRefKind, RepoSnapshot, SnapshotOptions,
+    BranchInfo, CommitDetails, CommitFileChange, FileChange, FileChangeKind, GitIdentity,
+    HistoryEntry, HistoryRef, HistoryRefKind, RepoSnapshot, SnapshotOptions,
 };
-use anyhow::{anyhow, Result};
-use std::collections::HashSet;
+use anyhow::{Result, anyhow};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
 
 pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapshot> {
     super::utils::validate_repo(path)?;
-    let status_output = super::utils::run_git(
+    let status_output = super::utils::run_git_readonly(
         Some(path),
         &GitIdentity::default(),
         ["status", "--porcelain=v1", "--branch"],
     )?;
-    let branches_output = super::utils::run_git(
+    let branches_output = super::utils::run_git_readonly(
         Some(path),
         &GitIdentity::default(),
         [
@@ -23,8 +25,18 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
         ],
     )?;
     let remotes_output =
-        super::utils::run_git(Some(path), &GitIdentity::default(), ["remote"])?;
-    let history_output = super::utils::run_git(
+        super::utils::run_git_readonly(Some(path), &GitIdentity::default(), ["remote"])?;
+    let remote_branches_output = super::utils::run_git_readonly(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)%09%(objectname)",
+            "refs/remotes",
+        ],
+    )?;
+    let history_output = super::utils::run_git_readonly(
         Some(path),
         &GitIdentity::default(),
         [
@@ -39,18 +51,38 @@ pub fn load_snapshot(path: &str, options: SnapshotOptions) -> Result<RepoSnapsho
             "--pretty=format:%x1f%h%x1f%H%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%s%x1f%d",
         ],
     )?;
+    let body_output = super::utils::run_git_readonly(
+        Some(path),
+        &GitIdentity::default(),
+        [
+            "log",
+            "--all",
+            "--topo-order",
+            "-n",
+            &options.commit_limit.max(50).min(5000).to_string(),
+            "--pretty=format:%H%x1f%b%x1e",
+        ],
+    )?;
 
+    let submodule_paths = load_submodule_paths(path);
     let mut snapshot = RepoSnapshot::default();
-    parse_status(&status_output, &mut snapshot);
+    parse_status(&status_output, &mut snapshot, &submodule_paths);
     snapshot.branches = parse_branches(&branches_output);
-    snapshot.history = parse_history(&history_output, &snapshot.branches, &remotes_output);
+    snapshot.remote_branches = parse_remote_branches(&remote_branches_output);
+    let body_summaries = parse_body_summaries(&body_output);
+    snapshot.history = parse_history(
+        &history_output,
+        &snapshot.branches,
+        &remotes_output,
+        &body_summaries,
+    );
     Ok(snapshot)
 }
 
 pub fn load_commit_details(path: &str, commit_hash: &str) -> Result<CommitDetails> {
     super::utils::validate_repo(path)?;
 
-    let metadata_output = super::utils::run_git(
+    let metadata_output = super::utils::run_git_readonly(
         Some(path),
         &GitIdentity::default(),
         [
@@ -61,7 +93,7 @@ pub fn load_commit_details(path: &str, commit_hash: &str) -> Result<CommitDetail
             commit_hash,
         ],
     )?;
-    let file_output = super::utils::run_git(
+    let file_output = super::utils::run_git_readonly(
         Some(path),
         &GitIdentity::default(),
         [
@@ -72,7 +104,7 @@ pub fn load_commit_details(path: &str, commit_hash: &str) -> Result<CommitDetail
             commit_hash,
         ],
     )?;
-    let status_output = super::utils::run_git(
+    let status_output = super::utils::run_git_readonly(
         Some(path),
         &GitIdentity::default(),
         [
@@ -90,7 +122,7 @@ pub fn load_commit_details(path: &str, commit_hash: &str) -> Result<CommitDetail
 
 pub fn load_commit_file_diff(path: &str, commit_hash: &str, file_path: &str) -> Result<String> {
     super::utils::validate_repo(path)?;
-    super::utils::run_git(
+    super::utils::run_git_readonly(
         Some(path),
         &GitIdentity::default(),
         [
@@ -106,7 +138,68 @@ pub fn load_commit_file_diff(path: &str, commit_hash: &str, file_path: &str) -> 
     )
 }
 
-fn parse_status(output: &str, snapshot: &mut RepoSnapshot) {
+pub fn load_working_tree_file_diff(
+    path: &str,
+    file_path: &str,
+    staged: bool,
+    untracked: bool,
+) -> Result<String> {
+    super::utils::validate_repo(path)?;
+
+    if untracked {
+        return render_untracked_file_diff(path, file_path);
+    }
+
+    if staged {
+        super::utils::run_git_readonly(
+            Some(path),
+            &GitIdentity::default(),
+            [
+                "diff",
+                "--cached",
+                "--no-ext-diff",
+                "--no-color",
+                "--",
+                file_path,
+            ],
+        )
+    } else {
+        super::utils::run_git_readonly(
+            Some(path),
+            &GitIdentity::default(),
+            ["diff", "--no-ext-diff", "--no-color", "--", file_path],
+        )
+    }
+}
+
+fn render_untracked_file_diff(repo_path: &str, file_path: &str) -> Result<String> {
+    let absolute_path = Path::new(repo_path).join(file_path);
+    let bytes = fs::read(&absolute_path)?;
+    if std::str::from_utf8(&bytes).is_err() {
+        return Ok(format!(
+            "diff --git a/{0} b/{0}\nnew file mode 100644\nBinary files /dev/null and b/{0} differ\n",
+            file_path
+        ));
+    }
+
+    let content = String::from_utf8_lossy(&bytes);
+    let mut patch = format!(
+        "diff --git a/{0} b/{0}\nnew file mode 100644\n--- /dev/null\n+++ b/{0}\n@@ -0,0 +1,{1} @@\n",
+        file_path,
+        content.lines().count()
+    );
+    for line in content.lines() {
+        patch.push('+');
+        patch.push_str(line);
+        patch.push('\n');
+    }
+    if !content.ends_with('\n') {
+        patch.push_str("\\ No newline at end of file\n");
+    }
+    Ok(patch)
+}
+
+fn parse_status(output: &str, snapshot: &mut RepoSnapshot, submodule_paths: &HashSet<String>) {
     for line in output.lines() {
         if let Some(rest) = line.strip_prefix("## ") {
             parse_branch_header(rest, snapshot);
@@ -122,11 +215,14 @@ fn parse_status(output: &str, snapshot: &mut RepoSnapshot) {
             continue;
         }
 
-        let path = line[3..].trim().to_owned();
+        let raw_path = line[3..].trim();
+        let path = raw_path.trim_end_matches('/').to_owned();
+        let kind = change_kind(raw_path, &path, submodule_paths);
         if code.contains('U') {
             snapshot.conflicted.push(FileChange {
                 path,
                 status: "Conflict".to_owned(),
+                kind,
             });
             continue;
         }
@@ -138,6 +234,7 @@ fn parse_status(output: &str, snapshot: &mut RepoSnapshot) {
             snapshot.staged.push(FileChange {
                 path: path.clone(),
                 status: describe_change(code),
+                kind: kind.clone(),
             });
         }
 
@@ -145,8 +242,41 @@ fn parse_status(output: &str, snapshot: &mut RepoSnapshot) {
             snapshot.unstaged.push(FileChange {
                 path,
                 status: describe_change(code),
+                kind,
             });
         }
+    }
+}
+
+fn load_submodule_paths(repo_path: &str) -> HashSet<String> {
+    let gitmodules_path = Path::new(repo_path).join(".gitmodules");
+    if !gitmodules_path.exists() {
+        return HashSet::new();
+    }
+
+    super::utils::run_git_readonly(
+        Some(repo_path),
+        &GitIdentity::default(),
+        ["config", "--file", ".gitmodules", "--get-regexp", "path"],
+    )
+    .unwrap_or_default()
+    .lines()
+    .filter_map(|line| line.split_whitespace().nth(1))
+    .map(str::to_owned)
+    .collect()
+}
+
+fn change_kind(
+    raw_path: &str,
+    normalized_path: &str,
+    submodule_paths: &HashSet<String>,
+) -> FileChangeKind {
+    if submodule_paths.contains(normalized_path) {
+        FileChangeKind::Submodule
+    } else if raw_path.ends_with('/') {
+        FileChangeKind::Directory
+    } else {
+        FileChangeKind::File
     }
 }
 
@@ -205,7 +335,63 @@ fn parse_branches(output: &str) -> Vec<BranchInfo> {
         .collect()
 }
 
-fn parse_history(output: &str, branches: &[BranchInfo], remotes_output: &str) -> Vec<HistoryEntry> {
+fn parse_remote_branches(output: &str) -> Vec<BranchInfo> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            let name = parts.next()?.trim();
+            if name.is_empty() || name.ends_with("/HEAD") {
+                return None;
+            }
+            let hash = parts.next()?.trim().to_owned();
+
+            Some(BranchInfo {
+                name: name.to_owned(),
+                hash,
+                upstream: None,
+                head: false,
+            })
+        })
+        .collect()
+}
+
+fn parse_body_summaries(output: &str) -> HashMap<String, String> {
+    output
+        .split('\x1e')
+        .filter_map(|record| {
+            let record = record.trim_matches('\n');
+            if record.is_empty() {
+                return None;
+            }
+            let mut parts = record.splitn(2, '\x1f');
+            let hash = parts.next()?.trim();
+            let body = parts.next().unwrap_or_default();
+            let summary = summarize_commit_body(body);
+            if hash.is_empty() || summary.is_empty() {
+                return None;
+            }
+            Some((hash.to_owned(), summary))
+        })
+        .collect()
+}
+
+fn summarize_commit_body(body: &str) -> String {
+    body.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .chars()
+        .take(180)
+        .collect()
+}
+
+fn parse_history(
+    output: &str,
+    branches: &[BranchInfo],
+    remotes_output: &str,
+    body_summaries: &HashMap<String, String>,
+) -> Vec<HistoryEntry> {
     let local_branch_names = branches
         .iter()
         .map(|branch| branch.name.as_str())
@@ -236,6 +422,7 @@ fn parse_history(output: &str, branches: &[BranchInfo], remotes_output: &str) ->
             let subject = parts.next()?.to_owned();
             let decorations = parts.next().unwrap_or_default().trim().to_owned();
             let refs = parse_refs(&decorations, &local_branch_names, &remote_names);
+            let body_summary = body_summaries.get(&full_hash).cloned().unwrap_or_default();
 
             Some(HistoryEntry {
                 graph,
@@ -246,6 +433,7 @@ fn parse_history(output: &str, branches: &[BranchInfo], remotes_output: &str) ->
                 author_email,
                 date,
                 subject,
+                body_summary,
                 decorations,
                 refs,
             })

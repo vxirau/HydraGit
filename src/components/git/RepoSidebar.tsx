@@ -39,25 +39,25 @@ export function RepoSidebar({
   const branchMenuRef = useRef<HTMLDivElement | null>(null);
   const deferredFilter = useDeferredValue(filter.trim().toLowerCase());
   const filteredLocalBranches = useMemo(
-    () => filterBranches(activeSnapshot?.branches ?? [], deferredFilter),
+    () => filterBranches(primaryLocalBranches(activeSnapshot?.branches ?? [], activeSnapshot?.remote_branches ?? []), deferredFilter),
     [activeSnapshot?.branches, deferredFilter],
+  );
+  const filteredOtherLocalBranches = useMemo(
+    () => filterBranches(otherLocalBranches(activeSnapshot?.branches ?? [], activeSnapshot?.remote_branches ?? []), deferredFilter),
+    [activeSnapshot?.branches, activeSnapshot?.remote_branches, deferredFilter],
   );
 
   const remoteRefs = useMemo(() => {
-    const refs = new Set<string>();
-    for (const branch of activeSnapshot?.branches ?? []) {
-      if (branch.upstream) {
-        refs.add(branch.upstream);
-      }
-    }
-    return Array.from(refs).sort((left, right) => left.localeCompare(right));
-  }, [activeSnapshot?.branches]);
+    return [...(activeSnapshot?.remote_branches ?? [])].sort((left, right) =>
+      left.name.localeCompare(right.name),
+    );
+  }, [activeSnapshot?.remote_branches]);
 
   const filteredRemoteRefs = useMemo(() => {
     if (!deferredFilter) {
       return remoteRefs;
     }
-    return remoteRefs.filter((ref) => ref.toLowerCase().includes(deferredFilter));
+    return remoteRefs.filter((ref) => ref.name.toLowerCase().includes(deferredFilter));
   }, [deferredFilter, remoteRefs]);
   const conflictCount = activeSnapshot?.conflicted.length ?? 0;
 
@@ -262,21 +262,47 @@ export function RepoSidebar({
           </div>
         </SidebarSection>
 
+        <SidebarSection icon={<BranchIcon />} title="Other local refs" count={filteredOtherLocalBranches.length}>
+          <div className="repoSidebarItems">
+            {filteredOtherLocalBranches.map((branch) => (
+              <BranchRow
+                key={branch.name}
+                name={branch.name}
+                meta="Local-only ref"
+                icon={<BranchIcon />}
+                onSelect={() => selectBranchTip(branch.name, branch.hash)}
+                onOpenMenu={(event) =>
+                  openBranchMenu(event, {
+                    name: branch.name,
+                    kind: "local",
+                    commitHash: tipHashForRef(branch.name, branch.hash),
+                    upstream: branch.upstream,
+                    head: branch.head,
+                  })
+                }
+              />
+            ))}
+            {filteredOtherLocalBranches.length === 0 ? (
+              <div className="repoSidebarEmpty">No other local refs</div>
+            ) : null}
+          </div>
+        </SidebarSection>
+
         <SidebarSection icon={<RemoteIcon />} title="REMOTE" count={filteredRemoteRefs.length}>
           <div className="repoSidebarItems">
             {filteredRemoteRefs.map((remote) => (
               <BranchRow
-                key={remote}
-                name={remote}
-                meta="Tracked remote ref"
+                key={remote.name}
+                name={remote.name}
+                meta="Remote branch"
                 icon={<RemoteIcon />}
                 remote
-                onSelect={() => selectBranchTip(remote)}
+                onSelect={() => selectBranchTip(remote.name, remote.hash)}
                 onOpenMenu={(event) =>
                   openBranchMenu(event, {
-                    name: remote,
+                    name: remote.name,
                     kind: "remote",
-                    commitHash: tipHashForRef(remote),
+                    commitHash: tipHashForRef(remote.name, remote.hash),
                   })
                 }
               />
@@ -531,6 +557,16 @@ function filterBranches(branches: BranchInfo[], filter: string) {
     const haystack = `${branch.name} ${branch.upstream ?? ""}`.toLowerCase();
     return haystack.includes(filter);
   });
+}
+
+function primaryLocalBranches(branches: BranchInfo[], remotes: BranchInfo[]) {
+  const remoteNames = new Set(remotes.map((branch) => branch.name));
+  return branches.filter((branch) => branch.head || (branch.upstream && remoteNames.has(branch.upstream)));
+}
+
+function otherLocalBranches(branches: BranchInfo[], remotes: BranchInfo[]) {
+  const primary = new Set(primaryLocalBranches(branches, remotes).map((branch) => branch.name));
+  return branches.filter((branch) => !primary.has(branch.name));
 }
 
 function SearchIcon() {

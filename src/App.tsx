@@ -12,6 +12,7 @@ import {
 import { AppOverlays } from "./components/shell/AppOverlays";
 import { AppTopChrome } from "./components/shell/AppTopChrome";
 import { AppWorkspace } from "./components/shell/AppWorkspace";
+import type { SelectedWorkingTreeFile } from "./components/git/ChangesSidebar";
 import { SettingsModal } from "./components/settings/SettingsModal";
 import { useEscapeBackNavigation } from "./hooks/useEscapeBackNavigation";
 import { useToast } from "./hooks/useToast";
@@ -91,6 +92,7 @@ function isDetachedHead(snapshot?: RepoSnapshot) {
 function App() {
   const [state, setState] = useState<PersistedState>(emptyState);
   const [repoSnapshots, setRepoSnapshots] = useState<Record<string, RepoSnapshot>>({});
+  const [snapshotErrors, setSnapshotErrors] = useState<Record<string, string | null>>({});
   const [historyLimitByTab, setHistoryLimitByTab] = useState<Record<string, number>>({});
   const [loadingMoreHistoryTabId, setLoadingMoreHistoryTabId] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState<Record<string, string>>({});
@@ -126,11 +128,13 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [selectedHistoryCommit, setSelectedHistoryCommit] = useState<Record<string, string | null>>({});
+  const [selectedWorkingTreeFile, setSelectedWorkingTreeFile] = useState<Record<string, SelectedWorkingTreeFile | null>>({});
   const [commitDetails, setCommitDetails] = useState<Record<string, CommitDetails>>({});
   const [loadingCommitHash, setLoadingCommitHash] = useState<string | null>(null);
   const [repoLoadingOverlay, setRepoLoadingOverlay] = useState<RepoLoadingOverlayState | null>(null);
   const [activeCommandAction, setActiveCommandAction] = useState<CommandActionKey | null>(null);
   const repoLoadingTimeoutRef = useRef<number | null>(null);
+  const snapshotLoadsInFlightRef = useRef<Set<string>>(new Set());
   const { toasts, removeToast, toast } = useToast();
 
   const deferredCommitSearch = useDeferredValue(commitSearch.trim().toLowerCase());
@@ -174,12 +178,13 @@ function App() {
     return history.filter((entry) => {
       const refText = entry.refs.map((ref) => ref.name).join(" ");
       const haystack =
-        `${entry.hash} ${entry.subject} ${entry.author} ${entry.author_email} ${entry.decorations} ${refText}`.toLowerCase();
+        `${entry.hash} ${entry.subject} ${entry.body_summary} ${entry.author} ${entry.author_email} ${entry.decorations} ${refText}`.toLowerCase();
       return haystack.includes(deferredCommitSearch);
     });
   }, [activeSnapshot, deferredCommitSearch]);
 
   const selectedCommitHash = activeTab ? selectedHistoryCommit[activeTab.id] ?? null : null;
+  const activeWorkingTreeFile = activeTab ? selectedWorkingTreeFile[activeTab.id] ?? null : null;
   const [commitScrollRequest, setCommitScrollRequest] = useState(0);
   const selectedCommitDetails =
     selectedCommitHash != null ? commitDetails[selectedCommitHash] : undefined;
@@ -278,19 +283,49 @@ function App() {
   }
 
   async function ensureSnapshot(tab: RepoTab | null, profile: Profile | null) {
-    if (!tab || !profile || repoSnapshots[tab.id]) {
+    if (!tab || !profile || repoSnapshots[tab.id] || snapshotErrors[tab.id]) {
       return;
     }
     await refreshSnapshot(profile, tab, {
       overlayTitle: "Opening repo",
       overlayDetail:
         "Large repositories may take longer to open the first time. HydraGit is loading history, branches, and working tree state.",
+      silent: true,
     });
   }
 
   useEffect(() => {
     void ensureSnapshot(activeTab, activeProfile);
-  }, [activeTab, activeProfile]);
+  }, [activeTab, activeProfile, repoSnapshots, snapshotErrors]);
+
+  useEffect(() => {
+    if (!activeTab || !activeProfile || isNewTabActive) {
+      return undefined;
+    }
+
+    const refreshActiveSnapshot = () => {
+      void refreshSnapshot(activeProfile, activeTab, {
+        silent: true,
+        background: true,
+        preserveSelection: true,
+      });
+    };
+    const handleFocus = () => refreshActiveSnapshot();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshActiveSnapshot();
+      }
+    };
+    const interval = window.setInterval(refreshActiveSnapshot, 30_000);
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [activeTab, activeProfile, isNewTabActive, activeHistoryLimit]);
 
   function beginRepoLoadingOverlay(overlay: RepoLoadingOverlayState) {
     if (repoLoadingTimeoutRef.current != null) {
@@ -320,8 +355,14 @@ function App() {
       commitLimit?: number;
       silent?: boolean;
       background?: boolean;
+      preserveSelection?: boolean;
     },
   ) {
+    if (snapshotLoadsInFlightRef.current.has(tab.id)) {
+      return;
+    }
+
+    snapshotLoadsInFlightRef.current.add(tab.id);
     try {
       if (options?.overlayTitle && options.overlayDetail) {
         beginRepoLoadingOverlay({
@@ -332,6 +373,7 @@ function App() {
       if (!options?.background) {
         setLoadingSnapshot(tab.id);
       }
+      setSnapshotErrors((current) => ({ ...current, [tab.id]: null }));
       const snapshot = await invoke<RepoSnapshot>("load_repo_snapshot", {
         profileId: profile.id,
         repoPath: tab.path,
@@ -342,55 +384,28 @@ function App() {
           ...current,
           [tab.id]: snapshot,
         }));
+        if (!options?.preserveSelection) {
+          setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
+          setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
+        }
       });
       if (!options?.silent) {
         setStatus(`Refreshed ${tab.name}`);
       }
     } catch (error) {
+      const message = renderError(`Failed to refresh ${tab.name}`, error);
+      setSnapshotErrors((current) => ({ ...current, [tab.id]: message }));
       if (!options?.silent) {
-        setStatus(renderError(`Failed to refresh ${tab.name}`, error));
+        setStatus(message);
       }
     } finally {
+      snapshotLoadsInFlightRef.current.delete(tab.id);
       endRepoLoadingOverlay();
       if (!options?.background) {
         setLoadingSnapshot((current) => (current === tab.id ? null : current));
       }
     }
   }
-
-  useEffect(() => {
-    if (!activeProfile || !activeTab || activeConflict) {
-      return undefined;
-    }
-
-    let cancelled = false;
-    let inFlight = false;
-
-    const tick = async () => {
-      if (cancelled || inFlight || document.hidden) {
-        return;
-      }
-
-      inFlight = true;
-      try {
-        await refreshSnapshot(activeProfile, activeTab, {
-          silent: true,
-          background: true,
-        });
-      } finally {
-        inFlight = false;
-      }
-    };
-
-    const interval = window.setInterval(() => {
-      void tick();
-    }, 2000);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [activeProfile, activeTab, activeConflict]);
 
   async function selectCommit(entryHash: string) {
     const tab = activeTab;
@@ -401,6 +416,7 @@ function App() {
 
     startTransition(() => {
       setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: entryHash }));
+      setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
     });
 
     if (commitDetails[entryHash]) {
@@ -463,7 +479,13 @@ function App() {
   async function selectProfile(profileId: string) {
     const nextState = await mutateState("select_profile", { profileId }, "Switched profile");
     if (nextState) {
-      setShowNewTabHub(shouldOpenNewTabHub(nextState, profileId));
+      const nextProfile = nextState.profiles.find((profile) => profile.id === profileId) ?? null;
+      const nextTab =
+        nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
+      setShowNewTabHub(!nextTab);
+      if (nextProfile && nextTab) {
+        void ensureSnapshot(nextTab, nextProfile);
+      }
     }
   }
 
@@ -741,7 +763,7 @@ function App() {
       const importedTab =
         importedProfile?.tabs.find((tab) => tab.id === importedProfile.active_tab_id) ?? null;
       if (importedProfile && importedTab) {
-        await ensureSnapshot(importedTab, importedProfile);
+        void ensureSnapshot(importedTab, importedProfile);
       }
 
       setShowSettingsModal(false);
@@ -785,6 +807,7 @@ function App() {
         setCommitMessage({});
         setCommitDescription({});
         setSelectedHistoryCommit({});
+        setSelectedWorkingTreeFile({});
         setCommitDetails({});
       });
       setShowSettingsModal(false);
@@ -880,7 +903,7 @@ function App() {
     const nextTab = nextProfile?.tabs.find((tab) => tab.id === tabId) ?? null;
     if (nextProfile && nextTab) {
       setShowNewTabHub(false);
-      await ensureSnapshot(nextTab, nextProfile);
+      void ensureSnapshot(nextTab, nextProfile);
     }
   }
 
@@ -980,6 +1003,8 @@ function App() {
             ...current,
             [tab.id]: snapshot,
           }));
+          setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
+          setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
         });
       }
       toast.success(successLabel);
@@ -1224,6 +1249,7 @@ function App() {
         }}
         activeTab={activeTab}
         activeSnapshot={activeSnapshot}
+        snapshotError={activeTab ? snapshotErrors[activeTab.id] ?? null : null}
         commitSearch={commitSearch}
         onCommitSearchChange={setCommitSearch}
         onRefresh={() => {
@@ -1309,6 +1335,7 @@ function App() {
         loadingConflictPath={loadingConflictPath}
         commitMessage={activeTab ? commitMessage[activeTab.id] ?? "" : ""}
         commitDescription={activeTab ? commitDescription[activeTab.id] ?? "" : ""}
+        selectedWorkingTreeFile={activeWorkingTreeFile}
         onCommitMessageChange={(value) => {
           const tab = activeTab;
           if (!tab) {
@@ -1322,6 +1349,25 @@ function App() {
             return;
           }
           setCommitDescription((current) => ({ ...current, [tab.id]: value }));
+        }}
+        onSelectWorkingTreeFile={(file) => {
+          const tab = activeTab;
+          if (!tab) {
+            return;
+          }
+          startTransition(() => {
+            setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
+            setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: file }));
+          });
+        }}
+        onCloseWorkingTreeFile={() => {
+          const tab = activeTab;
+          if (!tab) {
+            return;
+          }
+          startTransition(() => {
+            setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
+          });
         }}
         onCommit={() => {
           void commitChanges();
@@ -1360,6 +1406,16 @@ function App() {
             filePaths,
             `Unstaged ${filePaths.length} ${filePaths.length === 1 ? "path" : "paths"}`,
           );
+        }}
+        onDiscardPaths={(filePaths) => {
+          void runRepoBatchMutation(
+            "discard_path_change",
+            filePaths,
+            `Discarded ${filePaths.length} ${filePaths.length === 1 ? "path" : "paths"}`,
+          );
+        }}
+        onIgnorePath={(filePath) => {
+          void runRepoMutation("ignore_path_change", { filePath }, `Ignored ${filePath}`);
         }}
         isDetachedHead={detachedHead}
       />

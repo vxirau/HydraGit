@@ -1,8 +1,8 @@
 use crate::models::{
-    default_integrations, GitHost, IntegrationProvider, PersistedState, Profile,
-    ProviderIntegration,
+    GitHost, IntegrationProvider, PersistedState, Profile, ProviderIntegration,
+    default_integrations,
 };
-use crate::state::{normalize_repo_path, AppState, Store};
+use crate::state::{AppState, Store, normalize_repo_path};
 use crate::{APP_AUTHOR, APP_ORG};
 use anyhow::Result;
 use directories::ProjectDirs;

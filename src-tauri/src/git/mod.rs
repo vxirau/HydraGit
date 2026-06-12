@@ -26,6 +26,7 @@ pub struct RepoSnapshot {
     pub ahead: usize,
     pub behind: usize,
     pub branches: Vec<BranchInfo>,
+    pub remote_branches: Vec<BranchInfo>,
     pub history: Vec<HistoryEntry>,
     pub staged: Vec<FileChange>,
     pub unstaged: Vec<FileChange>,
@@ -50,6 +51,7 @@ pub struct HistoryEntry {
     pub author_email: String,
     pub date: String,
     pub subject: String,
+    pub body_summary: String,
     pub decorations: String,
     pub refs: Vec<HistoryRef>,
 }
@@ -75,6 +77,15 @@ pub struct HistoryRef {
 pub struct FileChange {
     pub path: String,
     pub status: String,
+    pub kind: FileChangeKind,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileChangeKind {
+    File,
+    Directory,
+    Submodule,
 }
 
 // Commit details types

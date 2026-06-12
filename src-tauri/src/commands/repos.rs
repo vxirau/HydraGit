@@ -1,6 +1,6 @@
 use crate::git::{
-    branching, commit, history, staging, utils, CommitDetails, ConflictFile, ConflictSide,
-    GitIdentity, RepoSnapshot, SnapshotOptions,
+    CommitDetails, ConflictFile, ConflictSide, GitIdentity, RepoSnapshot, SnapshotOptions,
+    branching, commit, history, staging, utils,
 };
 use crate::models::{AppPreferences, PersistedState};
 use crate::state::AppState;
@@ -234,6 +234,25 @@ pub async fn load_commit_file_diff(
 }
 
 #[tauri::command]
+pub async fn load_working_tree_file_diff(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    file_path: String,
+    staged: bool,
+    untracked: bool,
+) -> Result<String, String> {
+    let _ = state;
+    let _ = profile_id;
+    tauri::async_runtime::spawn_blocking(move || {
+        history::load_working_tree_file_diff(&repo_path, &file_path, staged, untracked)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn resolve_conflict_side(
     state: State<'_, AppState>,
     profile_id: String,
@@ -398,6 +417,56 @@ pub async fn unstage_file_change(
         repo_path,
         move |identity, repo_path, preferences| {
             staging::unstage_file(
+                &repo_path,
+                &identity,
+                &file_path,
+                SnapshotOptions {
+                    commit_limit: preferences.graph_commit_limit,
+                },
+            )
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn discard_path_change(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    file_path: String,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(
+        state,
+        profile_id,
+        repo_path,
+        move |identity, repo_path, preferences| {
+            staging::discard_path(
+                &repo_path,
+                &identity,
+                &file_path,
+                SnapshotOptions {
+                    commit_limit: preferences.graph_commit_limit,
+                },
+            )
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn ignore_path_change(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    file_path: String,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(
+        state,
+        profile_id,
+        repo_path,
+        move |identity, repo_path, preferences| {
+            staging::ignore_path(
                 &repo_path,
                 &identity,
                 &file_path,

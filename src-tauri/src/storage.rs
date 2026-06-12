@@ -1,9 +1,9 @@
 use crate::models::{
-    default_integrations, AppPreferences, GitHost, IntegrationProvider, PersistedState, Profile,
-    ProviderIntegration, RecentRepo, RepoTab,
+    AppPreferences, GitHost, IntegrationProvider, PersistedState, Profile, ProviderIntegration,
+    RecentRepo, RepoTab, default_integrations,
 };
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::path::{Path, PathBuf};
 
 const SCHEMA_VERSION: i64 = 2;
@@ -453,11 +453,7 @@ impl ConfigDatabase {
 }
 
 fn bool_to_int(value: bool) -> i64 {
-    if value {
-        1
-    } else {
-        0
-    }
+    if value { 1 } else { 0 }
 }
 
 fn format_git_host(host: GitHost) -> &'static str {

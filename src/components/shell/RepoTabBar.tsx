@@ -3,6 +3,7 @@ import type { RepoTab } from "../../types";
 import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
 
 type DropPlacement = "before" | "after";
+const tabDragType = "application/x-hydragit-tab";
 
 interface RepoTabBarProps {
   tabs: RepoTab[];
@@ -57,6 +58,10 @@ export function RepoTabBar({
     return event.clientX - bounds.left > bounds.width / 2 ? "after" : "before";
   }
 
+  function isInternalTabDrag(event: DragEvent<HTMLElement>) {
+    return draggedTabId != null && Array.from(event.dataTransfer.types).includes(tabDragType);
+  }
+
   function handleTabDrop(event: DragEvent<HTMLElement>, targetTabId: string) {
     event.preventDefault();
     event.stopPropagation();
@@ -75,20 +80,22 @@ export function RepoTabBar({
       <div
         className="repoTabs"
         onDragOver={(event) => {
-          if (!draggedTabId || tabs.length === 0) {
+          if (!isInternalTabDrag(event) || tabs.length === 0) {
             return;
           }
           event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
           if (event.target === event.currentTarget) {
             setDropTarget({ tabId: null, placement: "after" });
           }
         }}
         onDrop={(event) => {
-          if (!draggedTabId) {
+          const tabId = draggedTabId;
+          if (!isInternalTabDrag(event) || !tabId) {
             return;
           }
           event.preventDefault();
-          onReorderTab(draggedTabId, null, true);
+          onReorderTab(tabId, null, true);
           clearDragState();
         }}
       >
@@ -103,11 +110,12 @@ export function RepoTabBar({
               dropTarget?.tabId === tab.id && dropTarget.placement === "after" ? "isDropAfter" : "",
             ].filter(Boolean).join(" ")}
             onDragOver={(event) => {
-              if (!draggedTabId || draggedTabId === tab.id) {
+              if (!isInternalTabDrag(event) || draggedTabId === tab.id) {
                 return;
               }
               event.preventDefault();
               event.stopPropagation();
+              event.dataTransfer.dropEffect = "move";
               setDropTarget({ tabId: tab.id, placement: resolvePlacement(event) });
             }}
             onDrop={(event) => handleTabDrop(event, tab.id)}
@@ -119,6 +127,7 @@ export function RepoTabBar({
                 setDraggedTabId(tab.id);
                 setDropTarget({ tabId: tab.id, placement: "after" });
                 event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData(tabDragType, tab.id);
                 event.dataTransfer.setData("text/plain", tab.id);
               }}
               onDragEnd={clearDragState}

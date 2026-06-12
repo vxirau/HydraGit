@@ -1,5 +1,5 @@
 use crate::git::{ConflictFile, ConflictSide, GitIdentity, RepoSnapshot, SnapshotOptions};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use git2::Repository;
 use std::fs;
 use std::path::Path;
@@ -42,15 +42,89 @@ pub fn unstage_file(
     super::history::load_snapshot(path, options)
 }
 
-pub fn stash(
+pub fn discard_path(
     path: &str,
     identity: &GitIdentity,
+    file: &str,
     options: SnapshotOptions,
 ) -> Result<RepoSnapshot> {
+    let status = super::utils::run_git_readonly(
+        Some(path),
+        &GitIdentity::default(),
+        ["status", "--porcelain=v1", "--", file],
+    )?;
+    let is_untracked = status.lines().any(|line| line.starts_with("??"));
+
+    if is_untracked {
+        let absolute_path = Path::new(path).join(file);
+        if absolute_path.is_dir() {
+            fs::remove_dir_all(&absolute_path)
+                .with_context(|| format!("Unable to remove untracked folder {}", file))?;
+        } else if absolute_path.exists() {
+            fs::remove_file(&absolute_path)
+                .with_context(|| format!("Unable to remove untracked file {}", file))?;
+        }
+    } else {
+        super::utils::run_git(
+            Some(path),
+            identity,
+            ["restore", "--staged", "--worktree", "--", file],
+        )?;
+    }
+
+    super::history::load_snapshot(path, options)
+}
+
+pub fn ignore_path(
+    path: &str,
+    identity: &GitIdentity,
+    file: &str,
+    options: SnapshotOptions,
+) -> Result<RepoSnapshot> {
+    let pattern = if Path::new(path).join(file).is_dir() {
+        format!("{}/", file.trim_end_matches('/'))
+    } else {
+        file.to_owned()
+    };
+    let gitignore_path = Path::new(path).join(".gitignore");
+    let existing = fs::read_to_string(&gitignore_path).unwrap_or_default();
+    let already_ignored = existing
+        .lines()
+        .map(str::trim)
+        .any(|line| line == pattern || line == file);
+
+    if !already_ignored {
+        let prefix = if existing.is_empty() || existing.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+        fs::write(&gitignore_path, format!("{existing}{prefix}{pattern}\n"))
+            .with_context(|| format!("Unable to update {}", gitignore_path.display()))?;
+    }
+
+    if Path::new(path).join(file).exists() {
+        let _ = super::utils::run_git(
+            Some(path),
+            identity,
+            ["rm", "--cached", "-r", "--ignore-unmatch", "--", file],
+        );
+    }
+
+    super::history::load_snapshot(path, options)
+}
+
+pub fn stash(path: &str, identity: &GitIdentity, options: SnapshotOptions) -> Result<RepoSnapshot> {
     super::utils::run_git(
         Some(path),
         identity,
-        ["stash", "push", "--include-untracked", "-m", "HydraGit stash"],
+        [
+            "stash",
+            "push",
+            "--include-untracked",
+            "-m",
+            "HydraGit stash",
+        ],
     )?;
     super::history::load_snapshot(path, options)
 }

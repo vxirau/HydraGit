@@ -6,6 +6,6 @@ pub mod source;
 pub mod sourcegit;
 
 pub use engine::{
-    apply_imports, list_import_sources, preview_import, BatchImportRequest, BatchImportResult,
-    ImportSourceInfo,
+    BatchImportRequest, BatchImportResult, ImportSourceInfo, apply_imports, list_import_sources,
+    preview_import,
 };

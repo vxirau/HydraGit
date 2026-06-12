@@ -14,8 +14,10 @@ interface ChangesSidebarProps {
   loadingConflictPath: string | null;
   commitMessage: string;
   commitDescription: string;
+  selectedWorkingTreeFile: SelectedWorkingTreeFile | null;
   onCommitMessageChange: (value: string) => void;
   onCommitDescriptionChange: (value: string) => void;
+  onSelectWorkingTreeFile: (file: SelectedWorkingTreeFile) => void;
   onCommit: () => void;
   onBackFromCommit: () => void;
   onResolveConflictSide: (filePath: string, side: "ours" | "theirs") => void;
@@ -25,7 +27,15 @@ interface ChangesSidebarProps {
   onStagePaths: (filePaths: string[]) => void;
   onUnstageFile: (filePath: string) => void;
   onUnstagePaths: (filePaths: string[]) => void;
+  onDiscardPaths: (filePaths: string[]) => void;
+  onIgnorePath: (filePath: string) => void;
   isDetachedHead: boolean;
+}
+
+export interface SelectedWorkingTreeFile {
+  path: string;
+  status: string;
+  staged: boolean;
 }
 
 export function ChangesSidebar({
@@ -38,8 +48,10 @@ export function ChangesSidebar({
   loadingConflictPath,
   commitMessage,
   commitDescription,
+  selectedWorkingTreeFile,
   onCommitMessageChange,
   onCommitDescriptionChange,
+  onSelectWorkingTreeFile,
   onCommit,
   onBackFromCommit,
   onResolveConflictSide,
@@ -49,6 +61,8 @@ export function ChangesSidebar({
   onStagePaths,
   onUnstageFile,
   onUnstagePaths,
+  onDiscardPaths,
+  onIgnorePath,
   isDetachedHead,
 }: ChangesSidebarProps) {
   const [viewMode, setViewMode] = useState<WorkingTreeViewMode>("tree");
@@ -87,46 +101,74 @@ export function ChangesSidebar({
           />
         ) : (
           <>
-            {isDetachedHead ? (
-              <div className="panelSection detachedHeadBanner">
-                <div className="sectionTitle">Detached HEAD</div>
-                <p>Create or checkout a branch before committing or pushing.</p>
-              </div>
-            ) : null}
+            <div className="changesWorktree">
+              {isDetachedHead ? (
+                <div className="panelSection detachedHeadBanner">
+                  <div className="sectionTitle">Detached HEAD</div>
+                  <p>Create or checkout a branch before committing or pushing.</p>
+                </div>
+              ) : null}
 
-            {conflictCount > 0 ? (
-              <ConflictPanel
-                conflicted={activeSnapshot?.conflicted ?? []}
-                loadingConflictPath={loadingConflictPath}
-                onResolveSide={onResolveConflictSide}
-                onMerge={onOpenConflictResolver}
+              {conflictCount > 0 ? (
+                <ConflictPanel
+                  conflicted={activeSnapshot?.conflicted ?? []}
+                  loadingConflictPath={loadingConflictPath}
+                  onResolveSide={onResolveConflictSide}
+                  onMerge={onOpenConflictResolver}
+                />
+              ) : null}
+
+              <WorkingTreePanel
+                title="Unstaged Files"
+                files={activeSnapshot?.unstaged ?? []}
+                actionLabel="Stage"
+                emptyLabel="No unstaged changes"
+                viewMode={viewMode}
+                selectedFilePath={
+                  selectedWorkingTreeFile && !selectedWorkingTreeFile.staged
+                    ? selectedWorkingTreeFile.path
+                    : null
+                }
+                onViewModeChange={setViewMode}
+                onSelectFile={(file) =>
+                  onSelectWorkingTreeFile({
+                    path: file.path,
+                    status: file.status,
+                    staged: false,
+                  })
+                }
+                onActionAll={onStageAll}
+                onActionFile={onStageFile}
+                onActionPaths={onStagePaths}
+                onDiscardPaths={onDiscardPaths}
+                onIgnorePath={onIgnorePath}
               />
-            ) : null}
 
-            <WorkingTreePanel
-              title="Unstaged Files"
-              files={activeSnapshot?.unstaged ?? []}
-              actionLabel="Stage"
-              emptyLabel="No unstaged changes"
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              onActionAll={onStageAll}
-              onActionFile={onStageFile}
-              onActionPaths={onStagePaths}
-            />
+              <WorkingTreePanel
+                title="Staged Files"
+                files={activeSnapshot?.staged ?? []}
+                actionLabel="Unstage"
+                emptyLabel="No staged changes"
+                viewMode={viewMode}
+                selectedFilePath={
+                  selectedWorkingTreeFile?.staged ? selectedWorkingTreeFile.path : null
+                }
+                onViewModeChange={setViewMode}
+                onSelectFile={(file) =>
+                  onSelectWorkingTreeFile({
+                    path: file.path,
+                    status: file.status,
+                    staged: true,
+                  })
+                }
+                onActionFile={onUnstageFile}
+                onActionPaths={onUnstagePaths}
+                onDiscardPaths={onDiscardPaths}
+                onIgnorePath={onIgnorePath}
+              />
+            </div>
 
-            <WorkingTreePanel
-              title="Staged Files"
-              files={activeSnapshot?.staged ?? []}
-              actionLabel="Unstage"
-              emptyLabel="No staged changes"
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              onActionFile={onUnstageFile}
-              onActionPaths={onUnstagePaths}
-            />
-
-            <div className="panelSection">
+            <div className="panelSection commitDock">
               <div className="panelSectionHeader">
                 <div className="sectionTitle">Commit</div>
               </div>

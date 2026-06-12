@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/logo.png" alt="HydraGit" width="120">
+  <img src="public/hydragit.png" alt="HydraGit" width="120">
   <h1>HydraGit</h1>
   <p>
     <strong>A native macOS Git client with a modern UI and powerful merge-conflict resolution</strong>
@@ -8,11 +8,14 @@
     <img src="https://img.shields.io/badge/Tauri-2.0-24C8D8?logo=tauri&style=flat-square" alt="Tauri">
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&style=flat-square" alt="React">
     <img src="https://img.shields.io/badge/Rust-1.85+-000000?logo=rust&style=flat-square" alt="Rust">
-    <img src="https://img.shields.io/badge/License-Proprietary-red?style=flat-square" alt="License">
+    <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="License">
   </p>
 </div>
 
 ---
+
+> **⚠️ Active Development**
+> HydraGit is currently in active development and not yet production-ready. Expect breaking changes and incomplete features.
 
 HydraGit is built for developers who want a **GitKraken-class workflow** with a cleaner, more modern interface and a stronger focus on merge conflict resolution. It combines the reliability of native Git with a polished desktop experience.
 
@@ -104,7 +107,3 @@ This is a working foundation. Notable areas for future development:
 - Native macOS packaging & code signing
 
 ---
-
-<div align="center">
-  <sub>Built with ❤️ by Victor Xirau Guardans · © 2025 Project K</sub>
-</div>

@@ -4,7 +4,7 @@ set -euo pipefail
 # Get project root (parent of scripts directory)
 cd "$(dirname "$0")/.."
 
-LOGO_SOURCE="docs/logo.png"
+LOGO_SOURCE="public/hydragit.png"
 
 if [ ! -f "$LOGO_SOURCE" ]; then
   echo "Error: Logo not found at $LOGO_SOURCE"
@@ -13,9 +13,9 @@ fi
 
 echo "Updating logo from $LOGO_SOURCE..."
 
-# Copy to public folder for web assets
+# Keep the legacy public logo path in sync for any older references.
 cp "$LOGO_SOURCE" public/logo.png
-echo "✓ Copied to public/logo.png"
+echo "✓ Synced public/logo.png"
 
 # Generate all Tauri native app icons
 if command -v npm &> /dev/null; then

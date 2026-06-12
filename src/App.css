@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap");
 @import url("./styles/settings.css");
 @import url("./styles/modals.css");
 @import url("./styles/responsive.css");
@@ -2042,6 +2041,8 @@ select:focus {
 .branchList,
 .changeList {
   display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
   gap: 0.35rem;
   overflow: auto;
 }
@@ -2183,6 +2184,8 @@ select:focus {
 
 .workingTreeTree {
   display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
   gap: 0.14rem;
 }
 
@@ -2205,27 +2208,54 @@ select:focus {
   background: rgba(255, 255, 255, 0.03);
 }
 
+.workingTreePathRow,
+.workingTreeTreeRow.isFile {
+  cursor: pointer;
+}
+
+.workingTreePathRow.isSelected,
+.workingTreeTreeRow.isSelected {
+  background: rgba(115, 209, 143, 0.1);
+  box-shadow: inset 2px 0 0 rgba(115, 209, 143, 0.5);
+}
+
 .workingTreeTreeToggle,
 .workingTreeTreeSpacer {
-  width: 1rem;
-  height: 1rem;
+  width: 1.25rem;
+  height: 1.25rem;
   display: grid;
   place-items: center;
   color: var(--muted);
   background: transparent;
+  border-radius: 4px;
+}
+
+.workingTreeTreeToggle:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.workingTreeTreeToggle svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .workingTreeNodeIcon {
   display: inline-grid;
   place-items: center;
-  width: 0.95rem;
-  height: 0.95rem;
+  width: 1.08rem;
+  height: 1.08rem;
   color: rgba(214, 243, 228, 0.78);
 }
 
 .workingTreeNodeIcon svg {
-  width: 0.95rem;
-  height: 0.95rem;
+  width: 1.08rem;
+  height: 1.08rem;
   fill: currentColor;
   stroke: none;
 }
@@ -2255,9 +2285,18 @@ select:focus {
 }
 
 .workingTreeTreeStatus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
   color: var(--muted);
   font-size: 0.62rem;
   white-space: nowrap;
+}
+
+.workingTreeTreeCount {
+  color: #c7ced8;
+  font-weight: 650;
 }
 
 .workingTreeInlineAction {
@@ -2334,7 +2373,7 @@ select:focus {
 
 .historyTableHeader--tree,
 .historyRow--tree {
-  grid-template-columns: var(--branch-col-width, 12.5rem) var(--graph-col-width, 10rem) minmax(22rem, 1fr) 13.5rem 6rem;
+  grid-template-columns: var(--branch-col-width, 12.5rem) var(--graph-col-width, 10rem) minmax(24rem, 1fr) 13.5rem 6rem;
 }
 
 .historyTableHeader--tree {
@@ -2350,6 +2389,7 @@ select:focus {
   transform: none;
   position: relative;
   overflow: visible;
+  min-height: 2.8rem;
 }
 
 .historyTreeTable .historyRow::before {
@@ -2603,7 +2643,8 @@ select:focus {
 
 .historyCommitMain {
   min-width: 0;
-  display: block;
+  display: grid;
+  gap: 0.16rem;
 }
 
 .historyCommit strong {
@@ -2614,6 +2655,18 @@ select:focus {
   font-size: 0.78rem;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.88);
+}
+
+.historyCommitDescription {
+  display: block;
+  min-width: 0;
+  max-width: 54rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(199, 214, 206, 0.64);
+  font-size: 0.72rem;
+  line-height: 1.25;
 }
 
 .historyHash {
@@ -2975,43 +3028,141 @@ select:focus {
   color: var(--danger);
 }
 
-.commitDiffView {
-  margin: 0;
-  padding: 0.4rem 0;
-  font-family: "Space Mono", "SFMono-Regular", monospace;
-  font-size: 0.7rem;
-  line-height: 1.45;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 8px;
+.diffViewer {
+  min-height: 0;
+  height: 100%;
   overflow: auto;
-  max-height: 28rem;
+  border: 0;
+  border-radius: 0;
+  background: #14171d;
+  font-family: "SFMono-Regular", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  line-height: 1.55;
+  tab-size: 2;
 }
 
-.commitDiffLine {
-  padding: 0 0.6rem;
+.diffLine {
+  display: grid;
+  grid-template-columns: 3.65rem 3.65rem 1.35rem minmax(max-content, 1fr);
+  min-width: max-content;
+  border-left: 3px solid transparent;
   white-space: pre;
+  min-height: 1.45rem;
 }
 
-.commitDiffLine.isAddition {
-  background: rgba(101, 244, 173, 0.08);
-  color: #a9f4cc;
+.diffGutter,
+.diffMarker {
+  user-select: none;
+  color: #7f8795;
+  background: #1a1e26;
+  border-right: 1px solid rgba(255, 255, 255, 0.055);
+  text-align: right;
 }
 
-.commitDiffLine.isDeletion {
-  background: rgba(255, 143, 143, 0.08);
-  color: #ffb1b1;
+.diffGutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 0 0.62rem;
 }
 
-.commitDiffLine.isHunk {
-  color: #9fd6ff;
-  background: rgba(95, 139, 255, 0.06);
+.diffGutter--new {
+  left: 3.65rem;
 }
 
-.commitDiffLine.isFileMarker,
-.commitDiffLine.isMeta {
-  color: var(--muted);
-  opacity: 0.7;
+.diffMarker {
+  position: sticky;
+  left: 7.3rem;
+  z-index: 1;
+  padding-right: 0.42rem;
+}
+
+.diffCode {
+  padding: 0 1rem 0 0.82rem;
+  color: #d5dbe6;
+  font: inherit;
+  font-variant-ligatures: none;
+}
+
+.diffLine--meta,
+.diffLine--file {
+  color: #747d8c;
+}
+
+.diffLine--meta .diffCode,
+.diffLine--file .diffCode {
+  color: #747d8c;
+}
+
+.diffLine--hunk {
+  border-left-color: #5e97d3;
+  background: #1f2b3d;
+}
+
+.diffLine--hunk .diffGutter,
+.diffLine--hunk .diffMarker {
+  background: #202b3d;
+  color: #86b8f2;
+}
+
+.diffLine--hunk .diffCode {
+  color: #8fc1ff;
+}
+
+.diffLine--addition {
+  border-left-color: #2da160;
+  background: #143326;
+}
+
+.diffLine--addition .diffGutter,
+.diffLine--addition .diffMarker {
+  background: #132d22;
+  color: #7fd8a6;
+}
+
+.diffLine--addition .diffCode {
+  color: #c9f7da;
+}
+
+.diffLine--deletion {
+  border-left-color: #d2555a;
+  background: #3b2028;
+}
+
+.diffLine--deletion .diffGutter,
+.diffLine--deletion .diffMarker {
+  background: #332029;
+  color: #f0999d;
+}
+
+.diffLine--deletion .diffCode {
+  color: #ffb8bd;
+}
+
+.diffLine:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.diffToken.isKeyword {
+  color: #8dbbff;
+}
+
+.diffToken.isString {
+  color: #e8c486;
+}
+
+.diffToken.isComment {
+  color: #7f8b9d;
+  font-style: italic;
+}
+
+.diffToken.isNumber {
+  color: #b7dc8f;
+}
+
+.diffTrailingSpace {
+  background: rgba(255, 204, 102, 0.22);
+  box-shadow: inset 0 -1px rgba(255, 204, 102, 0.38);
 }
 
 .commitFileRow {
@@ -4113,4 +4264,267 @@ select {
 
 .graphTreeNodeButton:hover {
   box-shadow: 0 0 0 1.5px #1f232b;
+}
+
+/* GitKraken-inspired production polish */
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --bg: #1f232b;
+  --bg-soft: #252a33;
+  --panel: #252a33;
+  --panel-strong: #2b3039;
+  --panel-border: #363b46;
+  --line-strong: #424854;
+  --muted: #929aa8;
+  --text: #e8ebf0;
+  --text-muted: #b5bcc7;
+  --accent: #73d18f;
+  --accent-soft: rgba(115, 209, 143, 0.14);
+  --shadow: none;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 7px;
+}
+
+body {
+  background: var(--bg);
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+.brandSubtle,
+.commandActionLabel,
+.sectionTitle,
+.newTabBadge,
+.repoSidebarSectionTitle,
+.repoSidebarLabel,
+.historyHash,
+.historyDate,
+.repoSidebarCount,
+.branchAheadBehind {
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+.shell {
+  background: var(--bg);
+}
+
+.workspace,
+.workspaceShell {
+  gap: 0;
+}
+
+.topChrome,
+.commandBar,
+.sidebar,
+.centerPane,
+.statusBar {
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.workspace {
+  grid-template-columns: minmax(15rem, 18.5rem) minmax(0, 1fr) minmax(23rem, 27rem);
+}
+
+.workspace.isSidebarCollapsed {
+  grid-template-columns: 2.8rem minmax(0, 1fr) minmax(23rem, 27rem);
+}
+
+.rightPaneBody {
+  height: 100%;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0.55rem;
+  padding: 0.65rem;
+}
+
+.changesWorktree {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow: hidden;
+}
+
+.changesWorktree > .workingTreePanel {
+  min-height: 0;
+  flex: 1 1 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.changesWorktree > .detachedHeadBanner,
+.changesWorktree > .mergeConflictPanel {
+  flex: 0 0 auto;
+}
+
+.changesWorktree .changeList,
+.changesWorktree .workingTreeTree,
+.commitInspector {
+  min-height: 0;
+  overflow: auto;
+}
+
+.commitDock {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--panel-border);
+  background: #242832;
+}
+
+.commitDock textarea {
+  min-height: 5.6rem;
+  resize: vertical;
+}
+
+.commitButton {
+  min-height: 2.25rem;
+}
+
+.panelSection,
+.changeRow,
+.branchRow,
+.recentRow,
+.newTabInfoCard,
+.emptyPanel,
+.heroState {
+  border-radius: var(--radius-md);
+}
+
+.rightPane .panelSection {
+  padding: 0.68rem;
+}
+
+.workingTreeHeader {
+  align-items: center;
+}
+
+.workingTreeHeaderActions {
+  gap: 0.35rem;
+}
+
+.workingTreeViewToggle button,
+.sidebarActionButton {
+  padding-block: 0.24rem;
+}
+
+.changeRow,
+.workingTreeTreeRow {
+  min-height: 1.9rem;
+}
+
+.changePath,
+.workingTreeTreeStatus,
+.emptyList {
+  color: #9aa2af;
+}
+
+.historyTreeTable .historyRow:hover,
+.repoSidebarBranch:hover:not(.isCurrent),
+.repoSidebarBranchRow:hover .repoSidebarBranch,
+.repoSidebarRemote:hover,
+.workingTreeTreeRow:hover,
+.changeRow:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.primaryButton,
+.primaryButton:hover {
+  color: #061017;
+  background: var(--accent);
+}
+
+.primaryButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+  background: #313744;
+  color: #8f96a3;
+}
+
+.secondaryButton {
+  background: #242832;
+  border-color: #3b414d;
+}
+
+.topChrome,
+.commandBar,
+.statusBar {
+  border-color: #363b46;
+}
+
+.workingTreeDiffPane {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: #1f232b;
+}
+
+.workingTreeDiffHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.2rem;
+  padding: 0.58rem 0.75rem;
+  border-bottom: 1px solid var(--panel-border);
+  background: #252a33;
+}
+
+.workingTreeDiffHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+}
+
+.diffCloseButton {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--panel-border);
+}
+
+.diffCloseButton:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.diffCloseButton svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.workingTreeDiffHeader h3 {
+  margin: 0.12rem 0 0;
+  max-width: min(58vw, 52rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92rem;
+}
+
+.workingTreeDiffView {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
 }
