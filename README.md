@@ -100,6 +100,9 @@ npm run desktop:dev
 
 # Build a release bundle (dmg / msi / AppImage)
 npm run desktop:build
+
+# Build, sign and install into /Applications (macOS)
+npm run desktop:install
 ```
 
 `npm run dev` alone serves the interface with sample data at http://127.0.0.1:4317, which is the

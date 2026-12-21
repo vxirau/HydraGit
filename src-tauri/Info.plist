@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- Shown when macOS asks for access to these places. -->
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>HydraGit reads and changes the Git repositories you keep here.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>HydraGit reads and changes the Git repositories you keep here.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>HydraGit reads and changes the Git repositories you keep here.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>HydraGit reads and changes the Git repositories you keep here.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>HydraGit reads and changes the Git repositories you keep here.</string>
+
   <!-- Lets people drop a repository on the Dock icon or use "Open With".
        Alternate rank keeps Finder as the default for folders. -->
   <key>CFBundleDocumentTypes</key>

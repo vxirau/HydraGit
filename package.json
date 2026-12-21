@@ -15,7 +15,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "desktop:install": "scripts/install-mac.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
