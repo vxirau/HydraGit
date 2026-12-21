@@ -21,10 +21,10 @@ import type {
 const scene = new URLSearchParams(window.location.search).get("scene") ?? "default";
 
 const people = [
-  ["Marta Soler", "marta@tramuntana.dev"],
-  ["Jonas Lindqvist", "jonas@tramuntana.dev"],
-  ["Aisha Rahman", "aisha@tramuntana.dev"],
-  ["Victor Xirau", "victor@tramuntana.dev"],
+  ["Marta Soler", "marta@example.com"],
+  ["Jonas Lindqvist", "jonas@example.com"],
+  ["Aisha Rahman", "aisha@example.com"],
+  ["Victor Xirau", "victor@example.com"],
 ] as const;
 
 const hash = (id: string) => {
@@ -214,7 +214,7 @@ const preferences: AppPreferences = {
   date_format: "relative", diff_tab_width: 4, left_sidebar_width: 240, right_sidebar_width: 340,
 };
 const profile = (id: string, name: string, email: string, host: Profile["host"], repos: string[]): Profile => ({
-  id, name, profile_avatar_path: "", host, host_domain: host === "SelfHostedGitLab" ? "git.tramuntana.dev" : "",
+  id, name, profile_avatar_path: "", host, host_domain: host === "SelfHostedGitLab" ? "git.example.com" : "",
   author_name: "Victor Xirau", author_email: email, use_ssh_agent: true, ssh_private_key_path: "", ssh_public_key_path: "",
   use_git_credential_manager: false, ssh_command: "", integrations: [],
   tabs: repos.map((repo) => ({ id: `${id}-${repo}`, name: repo, path: `/Users/victor/code/${repo}` })),
@@ -225,9 +225,9 @@ let state: PersistedState = {
   next_id: 20,
   active_profile_id: scene === "first-run" ? null : "work",
   profiles: scene === "first-run" ? [] : [
-    profile("work", "Tramuntana", "victor@tramuntana.dev", "SelfHostedGitLab",
+    profile("work", "Tramuntana", "victor@example.com", "SelfHostedGitLab",
       scene === "hub" ? [] : ["tramuntana-web", "station-firmware", "forecast-api"]),
-    profile("personal", "Personal", "hello@vxirau.dev", "GitHub", ["dotfiles"]),
+    profile("personal", "Personal", "hello@example.com", "GitHub", ["dotfiles"]),
   ],
   recent_repos: scene === "first-run" ? [] : ["tramuntana-web", "station-firmware", "forecast-api", "tide-tables", "dotfiles", "press-kit"]
     .map((name) => ({ name, path: `/Users/victor/code/${name}` })),
@@ -254,7 +254,7 @@ mockIPC(async (command, payload) => {
       if (args.sourceKey !== "gitkraken") throw "No importable workspaces were found for this app on this machine";
       return { source_key: "gitkraken", source_label: "GitKraken", recent_repos: [], skipped_paths: ["/Users/victor/old/map"],
         profiles: [{ source_ref: "a", name: "Tramuntana", host: "GitHub", host_domain: "", author_name: "Victor Xirau",
-          author_email: "victor@tramuntana.dev", repo_paths: ["/Users/victor/code/tramuntana-web", "/Users/victor/code/forecast-api"],
+          author_email: "victor@example.com", repo_paths: ["/Users/victor/code/tramuntana-web", "/Users/victor/code/forecast-api"],
           integrations: [["GitHub", "", "vxirau"]], use_ssh_agent: true }] };
     case "select_profile": state = { ...state, active_profile_id: args.profileId as string }; return state;
     case "select_tab": return updateProfile(args.profileId, { active_tab_id: args.tabId as string });
@@ -280,7 +280,7 @@ mockIPC(async (command, payload) => {
   if (args.repoPath) {
     // Every repository action ends in a fresh snapshot.
     await pause(500);
-    if (command === "push_repo") throw "Push failed: ! [rejected] main -> main (fetch first)\nerror: failed to push some refs to 'git@git.tramuntana.dev:web.git'";
+    if (command === "push_repo") throw "Push failed: ! [rejected] main -> main (fetch first)\nerror: failed to push some refs to 'git@git.example.com:web.git'";
     return { ...snapshot, ...variants[scene] };
   }
   return state;
