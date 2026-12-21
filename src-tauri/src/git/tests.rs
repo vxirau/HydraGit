@@ -218,7 +218,9 @@ fn unstage_undoes_both_halves_of_a_rename() {
 #[test]
 fn staging_works_before_the_first_commit_and_with_odd_names() {
     let repo = Repo::new("unborn");
-    let names = ["[a].txt", ":b.txt", "naïve file.txt", "-c.txt"];
+    // Windows does not allow a colon in a file name.
+    let colon = if cfg!(windows) { "b.txt" } else { ":b.txt" };
+    let names = ["[a].txt", colon, "naïve file.txt", "-c.txt"];
     for name in names {
         repo.write(name, "x\n");
     }

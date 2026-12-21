@@ -286,10 +286,12 @@ mod tests {
         std::fs::write(root.path().join("file.txt"), "").unwrap();
         let args = ["hydragit", "repo", "--flag", "missing", "file.txt"].map(str::to_owned);
 
-        let root_path = root.path().to_string_lossy().into_owned();
-        assert_eq!(
-            folders_from_args(args, root.path()),
-            [root.path().join("repo").to_string_lossy().into_owned(), root_path]
-        );
+        let folders = folders_from_args(args, root.path());
+        // Compare real paths, because Windows adds a prefix to them.
+        let folders: Vec<_> = folders
+            .iter()
+            .map(|folder| Path::new(folder).canonicalize().unwrap())
+            .collect();
+        assert_eq!(folders, [root.path().join("repo"), root.path().to_owned()]);
     }
 }
