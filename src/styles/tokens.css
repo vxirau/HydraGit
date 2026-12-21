@@ -52,5 +52,11 @@
   --radius: 6px;
   --radius-l: 10px;
 
+  /* One curve and three speeds: controls, surfaces, layout. */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 90ms;
+  --medium: 150ms;
+  --slow: 240ms;
+
   --float-shadow: 0 0 0 1px rgb(0 0 0 / 35%), 0 12px 32px rgb(0 0 0 / 42%);
 }

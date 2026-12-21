@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "HydraGit",
+        "visible": false,
         "backgroundColor": "#161719",
         "width": 1440,
         "height": 900,

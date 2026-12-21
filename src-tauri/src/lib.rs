@@ -9,6 +9,7 @@ mod state;
 mod storage;
 #[cfg(test)]
 mod test_support;
+mod watcher;
 
 use crate::state::AppState;
 use std::path::Path;
@@ -41,6 +42,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::new())
+        .manage(watcher::RepositoryWatcher::default())
         .menu(desktop::build_menu)
         .on_menu_event(desktop::handle_menu_event)
         .on_window_event(|window, event| {
@@ -58,6 +60,7 @@ pub fn run() {
             let directory = std::env::current_dir().unwrap_or_default();
             let folders = desktop::folders_from_args(std::env::args(), &directory);
             desktop::open_repositories(app.handle(), folders);
+            desktop::show_window_eventually(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -111,6 +114,8 @@ pub fn run() {
             commands::repos::resolve_conflict_side,
             commands::system::take_pending_repositories,
             commands::system::set_repository_menu_enabled,
+            commands::system::watch_repository,
+            commands::system::show_window,
             commands::system::reveal_in_file_manager,
             commands::system::open_in_terminal,
             commands::system::open_on_remote,

@@ -55,7 +55,7 @@ Most Git clients make you choose between heavyweight subscriptions, Electron slu
 - Stage, unstage, and commit with message + description
 - Fetch, pull, and push with profile-specific SSH overrides
 - Merge, rebase, or fast-forward pulls with optional auto-stash
-- Refresh local history and changes with ⌘R / Ctrl+R while keeping selections and commit drafts; use Fetch to check remotes
+- Edits made in your editor or terminal show up as they happen; use Fetch to check remotes
 - Create, check out, and delete branches from the sidebar
 - Cherry-pick and revert commits from the graph
 - Commits run your Git hooks and signing setup, exactly as in a terminal

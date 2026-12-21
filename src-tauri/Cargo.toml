@@ -21,6 +21,7 @@ directories = "6.0.0"
 # Vendored, and without network features (remotes go through the git CLI). Either
 # one could otherwise link to a Homebrew library that other machines do not have.
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+notify = "8"
 rusqlite = { version = "0.37.0", features = ["bundled"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"

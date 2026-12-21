@@ -201,12 +201,6 @@ export interface FileChange {
   deletions: number | null;
 }
 
-export interface WorkingTreeOperation {
-  action: "stage" | "unstage";
-  label: string;
-  detail: string;
-}
-
 export interface CommitFileChange {
   path: string;
   old_path: string | null;

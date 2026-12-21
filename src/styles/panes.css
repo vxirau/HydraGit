@@ -87,15 +87,8 @@
 }
 
 /* Most work ends before anyone needs to read about it. */
-.paneProgress > .spin,
-.paneProgress > .truncate,
 .paneNote.isLate {
   animation: paneAppear 120ms 200ms both;
-}
-
-.paneProgress > .spin {
-  flex: none;
-  animation: paneAppear 120ms 200ms both, spin 900ms linear infinite;
 }
 
 @keyframes paneAppear {

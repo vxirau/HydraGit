@@ -1,7 +1,7 @@
-import { LoaderCircle, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { operationName } from "../../types";
-import type { CommitDetails, RepoSnapshot, RepoTab, WorkingTreeOperation } from "../../types";
+import type { CommitDetails, RepoSnapshot, RepoTab } from "../../types";
 import { ChangeSummary, fileCount, sumChanges } from "./ChangeStats";
 import { CommitForm } from "./CommitForm";
 import { CommitInspector } from "./CommitInspector";
@@ -21,7 +21,6 @@ interface ChangesSidebarProps {
   commitMessage: string;
   commitDescription: string;
   selectedWorkingTreeFile: SelectedWorkingTreeFile | null;
-  workingTreeOperation: WorkingTreeOperation | null;
   onCommitMessageChange: (value: string) => void;
   onCommitDescriptionChange: (value: string) => void;
   onSelectWorkingTreeFile: (file: SelectedWorkingTreeFile) => void;
@@ -60,7 +59,6 @@ export function ChangesSidebar({
   commitMessage,
   commitDescription,
   selectedWorkingTreeFile,
-  workingTreeOperation,
   onCommitMessageChange,
   onCommitDescriptionChange,
   onSelectWorkingTreeFile,
@@ -108,7 +106,7 @@ export function ChangesSidebar({
   const merging = activeSnapshot?.merge_in_progress ?? false;
   const operation = activeSnapshot?.operation ?? null;
   const operationLabel = operationName(operation);
-  const busy = repositoryBusy || workingTreeOperation !== null;
+  const busy = repositoryBusy;
   // Every other operation finishes with Continue, not with a commit.
   const finishesWithCommit = operation === null || merging;
   const canCommit =
@@ -125,14 +123,6 @@ export function ChangesSidebar({
         title={changedCount > 0 ? fileCount(changedCount) : activeSnapshot ? "No changes" : "Changes"}
         files={changed}
       >
-        <span className="paneProgress" role="status">
-          {workingTreeOperation ? (
-            <>
-              <LoaderCircle size={13} className="spin" />
-              <span className="truncate">{workingTreeOperation.label}</span>
-            </>
-          ) : null}
-        </span>
         {staged.length + unstaged.length > 0 ? (
           <FileViewControls
             mode={viewMode}

@@ -12,6 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 
 const MAIN_WINDOW: &str = "main";
 const MENU_EVENT: &str = "menu-action";
+const CHANGE_EVENT: &str = "repository-changed";
 const REPOSITORIES_EVENT: &str = "repositories-pending";
 const PROJECT_URL: &str = env!("CARGO_PKG_REPOSITORY");
 
@@ -221,6 +222,25 @@ pub fn show_main_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+pub fn report_repository_change(app: &AppHandle, repo_path: &str) {
+    let _ = app.emit_to(MAIN_WINDOW, CHANGE_EVENT, repo_path);
+}
+
+/// Shows the window even if the interface never reports that it is ready, so a
+/// failure there is visible instead of looking like the app did not start.
+pub fn show_window_eventually(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let is_hidden = app
+            .get_webview_window(MAIN_WINDOW)
+            .is_some_and(|window| !window.is_visible().unwrap_or(true));
+        if is_hidden {
+            show_main_window(&app);
+        }
+    });
 }
 
 /// Hands folders to the UI. They wait in the queue until it asks for them, so

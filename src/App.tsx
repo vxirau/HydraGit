@@ -17,6 +17,7 @@ import { AppWorkspace } from "./components/shell/AppWorkspace";
 import { LoadingTransition } from "./components/shell/LoadingTransition";
 import { matchLineEndings, serializeConflict } from "./lib/conflict";
 import { reconcileSelection } from "./lib/selection";
+import { moveBetweenLists, type StageDirection } from "./lib/staging";
 import { createSnapshotLoader } from "./lib/snapshotLoader";
 import { useDialogs } from "./components/shared/Dialogs";
 import type { SelectedWorkingTreeFile } from "./components/git/ChangesSidebar";
@@ -40,7 +41,6 @@ import type {
   ProfileSshInput,
   RepoSnapshot,
   RepoTab,
-  WorkingTreeOperation,
 } from "./types";
 import { operationName } from "./types";
 
@@ -156,7 +156,6 @@ function App() {
   const [loadingCommitHash, setLoadingCommitHash] = useState<string | null>(null);
   const [repoLoadingOverlay, setRepoLoadingOverlay] = useState<RepoLoadingOverlayState | null>(null);
   const [activeCommandAction, setActiveCommandAction] = useState<CommandActionKey | null>(null);
-  const [workingTreeOperation, setWorkingTreeOperation] = useState<WorkingTreeOperation | null>(null);
   const repoLoadingTimeoutRef = useRef<number | null>(null);
   const snapshotLoaderRef = useRef(createSnapshotLoader((request) =>
     invoke<RepoSnapshot>("load_repo_snapshot", { ...request })));
@@ -166,7 +165,8 @@ function App() {
   const [lastRefreshed, setLastRefreshed] = useState<Record<string, number>>({});
   const lastRefreshAtRef = useRef(new Map<string, number>());
   const repoLoadingOwnerRef = useRef(0);
-  const workingTreeOperationInFlightRef = useRef(false);
+  const stagingRef = useRef(new Map<string, { pending: number; settled: Promise<void> }>());
+  const tabSelectionRef = useRef({ turn: 0, settled: Promise.resolve() });
   const repoMutationsInFlightRef = useRef(new Set<string>());
   const [busyRepoTabs, setBusyRepoTabs] = useState<Set<string>>(new Set());
   const commandActionInFlightRef = useRef(false);
@@ -179,6 +179,11 @@ function App() {
     toast.error(message);
   }
 
+  /** True while an action runs, when a background result would already be old. */
+  function hasPendingWork(tabId: string) {
+    return repoMutationsInFlightRef.current.has(tabId) || (stagingRef.current.get(tabId)?.pending ?? 0) > 0;
+  }
+
   function historyLimit(tabId: string) {
     return historyLimitByTab[tabId] ?? initialHistoryLimit;
   }
@@ -186,6 +191,9 @@ function App() {
   const deferredCommitSearch = useDeferredValue(commitSearch.trim().toLowerCase());
 
   useEffect(() => {
+    // By now the first screen is laid out. A timer, because the system can hold back
+    // animation frames while the window is hidden.
+    window.setTimeout(() => void invoke("show_window"), 30);
     void loadState();
     void invoke<string | null>("take_startup_notice").then((notice) => {
       if (notice) reportError(notice);
@@ -376,7 +384,7 @@ function App() {
 
     let focusTimer: number | undefined;
     const refreshActiveSnapshot = () => {
-      if (document.visibilityState === "hidden" || repoMutationsInFlightRef.current.has(activeTab.id)) return;
+      if (document.visibilityState === "hidden" || hasPendingWork(activeTab.id)) return;
       if (Date.now() - (lastRefreshAtRef.current.get(activeTab.id) ?? 0) < 3000) return;
       void refreshSnapshot(activeProfile, activeTab, {
         silent: true,
@@ -999,15 +1007,30 @@ function App() {
     if (!profile) {
       return;
     }
-    const nextState = await mutateState("select_tab", { profileId: profile.id, tabId });
-    const nextProfile = nextState?.profiles.find((item) => item.id === profile.id) ?? null;
-    const nextTab = nextProfile?.tabs.find((tab) => tab.id === tabId) ?? null;
-    if (nextProfile && nextTab) {
-      setShowNewTabHub(false);
-      // A cached snapshot shows at once, but the repository may have changed since.
-      if (repoSnapshots[nextTab.id]) {
-        void refreshSnapshot(nextProfile, nextTab, { silent: true, background: true, preserveSelection: true });
+    const tab = profile.tabs.find((item) => item.id === tabId);
+    if (!tab) return;
+
+    // Switch at once and save in order behind it. Only the latest answer counts:
+    // an earlier one would jump back to a tab already left.
+    const selection = tabSelectionRef.current;
+    const turn = ++selection.turn;
+    setShowNewTabHub(false);
+    setState((current) => ({
+      ...current,
+      profiles: current.profiles.map((item) => (item.id === profile.id ? { ...item, active_tab_id: tabId } : item)),
+    }));
+    selection.settled = selection.settled.then(async () => {
+      try {
+        const nextState = await invoke<PersistedState>("select_tab", { profileId: profile.id, tabId });
+        if (selection.turn === turn) setState(nextState);
+      } catch (error) {
+        reportError(errorMessage(error));
       }
+    });
+
+    // A cached snapshot shows at once, but the repository may have changed since.
+    if (repoSnapshots[tabId]) {
+      void refreshSnapshot(profile, tab, { silent: true, background: true, preserveSelection: true });
     }
   }
 
@@ -1023,6 +1046,7 @@ function App() {
         return next;
       });
     });
+    await tabSelectionRef.current.settled;
     const nextState = await mutateState("close_tab", { profileId: profile.id, tabId });
     const nextProfile = nextState?.profiles.find((item) => item.id === profile.id) ?? null;
     if (!nextProfile?.active_tab_id) {
@@ -1063,6 +1087,8 @@ function App() {
     setBusyRepoTabs(new Set(repoMutationsInFlightRef.current));
 
     try {
+      // A commit right after staging has to include those files.
+      await stagingRef.current.get(tab.id)?.settled;
       const snapshot = await invoke<RepoSnapshot>(command, {
         profileId: profile.id,
         repoPath: tab.path,
@@ -1104,7 +1130,7 @@ function App() {
 
   /** Fetches without blocking the UI. Being offline is normal, so failures stay quiet. */
   async function fetchInBackground(profile: Profile, tab: RepoTab) {
-    if (repoMutationsInFlightRef.current.has(tab.id)) return;
+    if (hasPendingWork(tab.id)) return;
     const revision = snapshotRevisionRef.current.get(tab.id) ?? 0;
     try {
       const snapshot = await invoke<RepoSnapshot>("fetch_repo", {
@@ -1123,22 +1149,56 @@ function App() {
     }
   }
 
-  async function runWorkingTreeOperation(
-    operation: WorkingTreeOperation,
-    task: () => Promise<unknown>,
-  ) {
-    if (workingTreeOperationInFlightRef.current) {
-      return;
-    }
+  /**
+   * Moves files between the lists at once and lets Git follow. Quick clicks queue
+   * up instead of being dropped, and only the last result replaces the lists.
+   */
+  function moveFiles(filePaths: string[], direction: StageDirection, command: string) {
+    const profile = activeProfile;
+    const tab = activeTab;
+    if (!profile || !tab || filePaths.length === 0 || repoMutationsInFlightRef.current.has(tab.id)) return;
 
-    workingTreeOperationInFlightRef.current = true;
-    setWorkingTreeOperation(operation);
-    try {
-      await task();
-    } finally {
-      workingTreeOperationInFlightRef.current = false;
-      setWorkingTreeOperation(null);
+    const queue = stagingRef.current.get(tab.id) ?? { pending: 0, settled: Promise.resolve() };
+    stagingRef.current.set(tab.id, queue);
+    queue.pending += 1;
+    invalidateSnapshotRead(profile, tab);
+
+    const show = (update: (snapshot: RepoSnapshot) => RepoSnapshot) => {
+      setRepoSnapshots((current) => {
+        const snapshot = current[tab.id];
+        return snapshot ? { ...current, [tab.id]: update(snapshot) } : current;
+      });
+    };
+    const shown = repoSnapshotsRef.current[tab.id];
+    if (shown) {
+      const moved = moveBetweenLists(shown, filePaths, direction);
+      setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: reconcileSelection(current[tab.id], moved) }));
     }
+    show((snapshot) => moveBetweenLists(snapshot, filePaths, direction));
+
+    queue.settled = queue.settled.then(async () => {
+      try {
+        const snapshot = await invoke<RepoSnapshot>(command, {
+          profileId: profile.id,
+          repoPath: tab.path,
+          commitLimit: historyLimit(tab.id),
+          filePaths,
+        });
+        if (queue.pending === 1) {
+          invalidateSnapshotRead(profile, tab);
+          show(() => snapshot);
+        }
+      } catch (error) {
+        reportError(errorMessage(error));
+        // Put the lists back to what Git has.
+        if (queue.pending === 1) {
+          invalidateSnapshotRead(profile, tab);
+          await refreshSnapshot(profile, tab, { silent: true, background: true, preserveSelection: true });
+        }
+      } finally {
+        queue.pending -= 1;
+      }
+    });
   }
 
   async function commitChanges() {
@@ -1400,11 +1460,7 @@ function App() {
   }
 
   function stageAll() {
-    void runCommandAction("stage", () =>
-      runWorkingTreeOperation(
-        { action: "stage", label: "Staging all changes", detail: "Updating the Git index" },
-        () => runRepoMutation("stage_all_changes", {}, "Staged all changes"),
-      ));
+    moveFiles((activeSnapshot?.unstaged ?? []).map((file) => file.path), "stage", "stage_all_changes");
   }
 
   function stash() {
@@ -1507,6 +1563,22 @@ function App() {
       for (const path of paths) await openRepoPath(path);
     });
   }, [stateReady, activeProfile?.id, pendingRepositories]);
+
+  // Follow edits made in an editor or a terminal as they happen.
+  const watchedPath = isNewTabActive ? null : activeTab?.path ?? null;
+  const refreshWatchedRef = useRef<(path: string) => void>(() => undefined);
+  refreshWatchedRef.current = (path) => {
+    if (!activeProfile || !activeTab || activeTab.path !== path || hasPendingWork(activeTab.id)) return;
+    void refreshSnapshot(activeProfile, activeTab, { silent: true, background: true, preserveSelection: true });
+  };
+  useEffect(() => {
+    // Without a watcher the regular refresh still catches up.
+    invoke("watch_repository", { repoPath: watchedPath }).catch(() => undefined);
+  }, [watchedPath]);
+  useEffect(() => {
+    const listener = listen<string>("repository-changed", (event) => refreshWatchedRef.current(event.payload));
+    return () => void listener.then((unlisten) => unlisten());
+  }, []);
 
   const fetchInBackgroundRef = useRef(fetchInBackground);
   fetchInBackgroundRef.current = fetchInBackground;
@@ -1650,7 +1722,6 @@ function App() {
         commitMessage={activeTab ? commitMessage[activeTab.id] ?? "" : ""}
         commitDescription={activeTab ? commitDescription[activeTab.id] ?? "" : ""}
         selectedWorkingTreeFile={activeWorkingTreeFile}
-        workingTreeOperation={workingTreeOperation}
         onCommitMessageChange={(value) => {
           const tab = activeTab;
           if (!tab) {
@@ -1702,20 +1773,8 @@ function App() {
         onOpenConflictResolver={(filePath) => {
           void openConflictResolver(filePath);
         }}
-        onStagePaths={(filePaths) => {
-          const target = describePaths(filePaths);
-          void runWorkingTreeOperation(
-            { action: "stage", label: `Staging ${target}`, detail: "Updating the Git index" },
-            () => runRepoMutation("stage_paths_changes", { filePaths }, `Staged ${target}`),
-          );
-        }}
-        onUnstagePaths={(filePaths) => {
-          const target = describePaths(filePaths);
-          void runWorkingTreeOperation(
-            { action: "unstage", label: `Unstaging ${target}`, detail: "Updating the Git index" },
-            () => runRepoMutation("unstage_paths_changes", { filePaths }, `Unstaged ${target}`),
-          );
-        }}
+        onStagePaths={(filePaths) => moveFiles(filePaths, "stage", "stage_paths_changes")}
+        onUnstagePaths={(filePaths) => moveFiles(filePaths, "unstage", "unstage_paths_changes")}
         onDiscardPaths={(filePaths, staged) => {
           void runRepoMutation(
             "discard_paths_changes",

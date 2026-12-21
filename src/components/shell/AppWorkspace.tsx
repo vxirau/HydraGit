@@ -6,7 +6,6 @@ import type {
   RecentRepo,
   RepoSnapshot,
   RepoTab,
-  WorkingTreeOperation,
 } from "../../types";
 import { ChangesSidebar, type SelectedWorkingTreeFile } from "../git/ChangesSidebar";
 import { CommitGraph } from "../git/CommitGraph";
@@ -76,7 +75,6 @@ interface AppWorkspaceProps {
   commitMessage: string;
   commitDescription: string;
   selectedWorkingTreeFile: SelectedWorkingTreeFile | null;
-  workingTreeOperation: WorkingTreeOperation | null;
   onCommitMessageChange: (value: string) => void;
   onCommitDescriptionChange: (value: string) => void;
   onSelectWorkingTreeFile: (file: SelectedWorkingTreeFile) => void;
@@ -156,7 +154,6 @@ export function AppWorkspace({
   commitMessage,
   commitDescription,
   selectedWorkingTreeFile,
-  workingTreeOperation,
   onCommitMessageChange,
   onCommitDescriptionChange,
   onSelectWorkingTreeFile,
@@ -230,7 +227,7 @@ export function AppWorkspace({
       />
 
       <main
-        className={`workspace ${sidebarCollapsed ? "isSidebarHidden" : ""}`}
+        className={`workspace ${sidebarCollapsed ? "isSidebarHidden" : ""} ${dragging ? "isResizing" : ""}`}
         style={{ "--left-width": `${draftLeft}px`, "--right-width": `${draftRight}px` } as CSSProperties}
       >
         <aside className="pane" aria-label="Branches" inert={sidebarCollapsed}>
@@ -278,6 +275,7 @@ export function AppWorkspace({
             </div>
           ) : (
             <CommitGraph
+              key={activeTab?.id}
               history={filteredHistory}
               branches={activeSnapshot?.branches}
               selectedCommitHash={selectedCommitHash}
@@ -320,7 +318,6 @@ export function AppWorkspace({
           commitMessage={commitMessage}
           commitDescription={commitDescription}
           selectedWorkingTreeFile={selectedWorkingTreeFile}
-          workingTreeOperation={workingTreeOperation}
           onCommitMessageChange={onCommitMessageChange}
           onCommitDescriptionChange={onCommitDescriptionChange}
           onSelectWorkingTreeFile={onSelectWorkingTreeFile}

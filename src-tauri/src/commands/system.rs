@@ -5,6 +5,7 @@ use crate::desktop;
 use crate::git::remote;
 use crate::git::utils::{ensure_commit_hash, ensure_repo_relative, read_repo_config_value};
 use crate::state::AppState;
+use crate::watcher::RepositoryWatcher;
 use anyhow::{Context, Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +27,30 @@ pub async fn take_pending_repositories(
 #[tauri::command]
 pub async fn set_repository_menu_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
     desktop::set_repository_menu_enabled(&app, enabled).map_err(|error| error.to_string())
+}
+
+/// Reports changes in one repository, the one on screen. No path stops watching.
+#[tauri::command]
+pub async fn watch_repository(
+    app: AppHandle,
+    watcher: State<'_, RepositoryWatcher>,
+    repo_path: Option<String>,
+) -> Result<(), String> {
+    let Some(repo_path) = repo_path else {
+        watcher.stop();
+        return Ok(());
+    };
+    let changed = repo_path.clone();
+    watcher
+        .watch(&repo_path, move || desktop::report_repository_change(&app, &changed))
+        .map_err(display_error)
+}
+
+/// The window starts hidden and appears with its first frame already drawn.
+#[tauri::command]
+pub async fn show_window(app: AppHandle) -> Result<(), String> {
+    desktop::show_main_window(&app);
+    Ok(())
 }
 
 #[tauri::command]

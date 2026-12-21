@@ -272,7 +272,9 @@ mockIPC(async (command, payload) => {
       if (scene === "loading") await pause(600_000);
       if (scene === "error") throw "/Users/victor/code/tramuntana-web is not a Git working tree";
       return { ...snapshot, ...variants[scene] };
-    case "set_repository_menu_enabled": return null;
+    case "set_repository_menu_enabled":
+    case "watch_repository":
+    case "show_window": return null;
     case "plugin:dialog|open": return "/Users/victor/code";
   }
   if (args.repoPath) {

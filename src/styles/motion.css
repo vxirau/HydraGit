@@ -1,0 +1,67 @@
+/* Things that open grow from where they were asked for. They close at once: by
+   then the person has already moved on. */
+@keyframes openMenu {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes openSurface {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.menu {
+  transform-origin: top left;
+  animation: openMenu var(--medium) var(--ease);
+}
+
+.popover.alignEnd > .menu {
+  transform-origin: top right;
+}
+
+.modalBackdrop,
+.appDialog::backdrop {
+  animation: fadeIn var(--medium) ease-out;
+}
+
+.modalCard,
+.settingsSheet {
+  animation: openSurface var(--slow) var(--ease);
+}
+
+/* Presses answer on contact, before anything has happened. */
+.button,
+.iconButton,
+.toolButton,
+.tab,
+.segmented button {
+  transition: background-color var(--fast) ease-out, color var(--fast) ease-out, opacity var(--fast) ease-out,
+    transform var(--fast) var(--ease);
+}
+
+.button:active:not(:disabled),
+.iconButton:active:not(:disabled),
+.toolButton:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* The sidebar slides; while someone drags its edge it must follow the pointer. */
+.workspace:not(.isResizing) {
+  transition: grid-template-columns var(--slow) var(--ease);
+}
+
+/* A file that arrives in a list, and a repository that arrives on screen. */
+.paneRow,
+.commitList {
+  animation: fadeIn var(--medium) ease-out;
+}
