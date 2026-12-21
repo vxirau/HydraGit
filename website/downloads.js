@@ -52,12 +52,12 @@ async function loadRelease() {
       if (preferredCard && !preferredCard.hidden) preferredCard.dataset.preferred = "true";
     }
 
-    info.textContent = `Latest public release · ${release.tag_name}`;
+    info.textContent = `Version ${release.tag_name.replace(/^v/, "")}`;
     grid.hidden = false;
     fallback.hidden = true;
     document.getElementById("releasesLink").href = release.html_url;
   } catch {
-    info.textContent = "Source available now · desktop installers coming soon";
+    info.textContent = "Installers are on their way. Until then, building it takes two commands.";
     grid.hidden = true;
     fallback.hidden = false;
   }
