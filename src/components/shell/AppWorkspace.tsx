@@ -1,20 +1,33 @@
-import { startTransition, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import type { CommitDetails, Profile, RecentRepo, RepoSnapshot, RepoTab } from "../../types";
+import { type CSSProperties } from "react";
+import type {
+  CommitDetails,
+  DateFormat,
+  Profile,
+  RecentRepo,
+  RepoSnapshot,
+  RepoTab,
+  WorkingTreeOperation,
+} from "../../types";
 import { ChangesSidebar, type SelectedWorkingTreeFile } from "../git/ChangesSidebar";
 import { CommitGraph } from "../git/CommitGraph";
 import { CommandBar } from "../git/CommandBar";
-import { DiffView } from "../git/DiffView";
 import { NewTabHub } from "./NewTabHub";
 import { RepoSidebar } from "../git/RepoSidebar";
+import { WorkingTreeDiff } from "../git/WorkingTreeDiff";
+import { ResizeHandle } from "./ResizeHandle";
+import { useSidebarResize } from "../../hooks/useSidebarResize";
 
 interface AppWorkspaceProps {
+  lastRefreshedAt?: number;
+  repositoryBusy: boolean;
+  onReviewConflicts: () => void;
   isNewTabActive: boolean;
   activeProfile: Profile | null;
   recentRepos: RecentRepo[];
   newTabSearch: string;
   onNewTabSearchChange: (value: string) => void;
   onOpenRepo: () => void;
+  onCreateProfile: () => void;
   onOpenCloneRepo: () => void;
   onOpenCreateRepo: () => void;
   onOpenRecentRepo: (path: string) => void;
@@ -33,6 +46,11 @@ interface AppWorkspaceProps {
   activeCommandAction: "refresh" | "fetch" | "pull" | "push" | "stash" | "pop" | "stage" | null;
   onCheckoutBranch: (branchName: string) => void;
   onCreateBranch: (branchName: string) => void;
+  onCreateBranchAt: (commitHash?: string) => void;
+  onDeleteBranch: (branchName: string) => void;
+  onAbortOperation: () => void;
+  onContinueOperation: () => void;
+  onRevealFile: (filePath: string) => void;
   onSelectBranchTip: (commitHash: string) => void;
   sidebarCollapsed: boolean;
   onExpandSidebar: () => void;
@@ -48,13 +66,17 @@ interface AppWorkspaceProps {
   commitScrollRequest: number;
   onSelectCommit: (commitHash: string) => void;
   onCheckoutCommit: (commitHash: string) => void;
-  onCreateBranchFromCommit: (commitHash: string) => void;
+  onCherryPickCommit: (commitHash: string) => void;
+  onRevertCommit: (commitHash: string) => void;
+  onOpenCommitOnRemote: (commitHash: string) => void;
+  onUndoLastCommit: () => void;
   selectedCommitDetails?: CommitDetails;
   loadingCommitHash: string | null;
   loadingConflictPath: string | null;
   commitMessage: string;
   commitDescription: string;
   selectedWorkingTreeFile: SelectedWorkingTreeFile | null;
+  workingTreeOperation: WorkingTreeOperation | null;
   onCommitMessageChange: (value: string) => void;
   onCommitDescriptionChange: (value: string) => void;
   onSelectWorkingTreeFile: (file: SelectedWorkingTreeFile) => void;
@@ -63,22 +85,29 @@ interface AppWorkspaceProps {
   onBackFromCommit: () => void;
   onResolveConflictSide: (filePath: string, side: "ours" | "theirs") => void;
   onOpenConflictResolver: (filePath: string) => void;
-  onStageFile: (filePath: string) => void;
   onStagePaths: (filePaths: string[]) => void;
-  onUnstageFile: (filePath: string) => void;
   onUnstagePaths: (filePaths: string[]) => void;
-  onDiscardPaths: (filePaths: string[]) => void;
+  onDiscardPaths: (filePaths: string[], staged: boolean) => void;
   onIgnorePath: (filePath: string) => void;
   isDetachedHead: boolean;
+  dateFormat: DateFormat;
+  confirmDiscard: boolean;
+  leftSidebarWidth: number;
+  rightSidebarWidth: number;
+  onSidebarResize: (widths: { left: number; right: number }) => void;
 }
 
 export function AppWorkspace({
+  lastRefreshedAt,
+  repositoryBusy,
+  onReviewConflicts,
   isNewTabActive,
   activeProfile,
   recentRepos,
   newTabSearch,
   onNewTabSearchChange,
   onOpenRepo,
+  onCreateProfile,
   onOpenCloneRepo,
   onOpenCreateRepo,
   onOpenRecentRepo,
@@ -97,6 +126,11 @@ export function AppWorkspace({
   activeCommandAction,
   onCheckoutBranch,
   onCreateBranch,
+  onCreateBranchAt,
+  onDeleteBranch,
+  onAbortOperation,
+  onContinueOperation,
+  onRevealFile,
   onSelectBranchTip,
   sidebarCollapsed,
   onExpandSidebar,
@@ -112,13 +146,17 @@ export function AppWorkspace({
   commitScrollRequest,
   onSelectCommit,
   onCheckoutCommit,
-  onCreateBranchFromCommit,
+  onCherryPickCommit,
+  onRevertCommit,
+  onOpenCommitOnRemote,
+  onUndoLastCommit,
   selectedCommitDetails,
   loadingCommitHash,
   loadingConflictPath,
   commitMessage,
   commitDescription,
   selectedWorkingTreeFile,
+  workingTreeOperation,
   onCommitMessageChange,
   onCommitDescriptionChange,
   onSelectWorkingTreeFile,
@@ -127,137 +165,116 @@ export function AppWorkspace({
   onBackFromCommit,
   onResolveConflictSide,
   onOpenConflictResolver,
-  onStageFile,
   onStagePaths,
-  onUnstageFile,
   onUnstagePaths,
   onDiscardPaths,
   onIgnorePath,
   isDetachedHead,
+  dateFormat,
+  confirmDiscard,
+  leftSidebarWidth,
+  rightSidebarWidth,
+  onSidebarResize,
 }: AppWorkspaceProps) {
+  const { draftLeft, draftRight, dragging, startDrag, nudge } = useSidebarResize({
+    leftWidth: leftSidebarWidth,
+    rightWidth: rightSidebarWidth,
+    onCommit: onSidebarResize,
+  });
+
+  // A file can be in both lists, so count paths.
+  const uncommittedCount = new Set(
+    [activeSnapshot?.staged, activeSnapshot?.unstaged, activeSnapshot?.conflicted]
+      .flatMap((files) => files?.map((file) => file.path) ?? []),
+  ).size;
+
   if (isNewTabActive) {
     return (
-      <div className="workspaceShell">
-        <NewTabHub
+      <NewTabHub
           profile={activeProfile}
           recentRepos={recentRepos}
           search={newTabSearch}
           onSearchChange={onNewTabSearchChange}
+          onCreateProfile={onCreateProfile}
           onOpenRepo={onOpenRepo}
           onCloneRepo={onOpenCloneRepo}
           onCreateRepo={onOpenCreateRepo}
           onOpenRecent={onOpenRecentRepo}
         />
-      </div>
     );
   }
 
   return (
-    <div className="workspaceShell">
-      {activeTab ? (
-        <CommandBar
-          activeSnapshot={activeSnapshot}
-          isDetachedHead={isDetachedHead}
-          commitSearch={commitSearch}
-          onCommitSearchChange={onCommitSearchChange}
-          onRefresh={onRefresh}
-          onFetch={onFetch}
-          onPull={onPull}
-          onPush={onPush}
-          onStash={onStash}
-          onPopStash={onPopStash}
-          onStageAll={onStageAll}
-          activeCommandAction={activeCommandAction}
-          onCheckoutBranch={onCheckoutBranch}
-          onCreateBranch={onCreateBranch}
+    <div className="view">
+      <CommandBar
+        lastRefreshedAt={lastRefreshedAt}
+        refreshError={snapshotError}
+        repositoryBusy={repositoryBusy}
+        onReviewConflicts={onReviewConflicts}
+        activeSnapshot={activeSnapshot}
+        isDetachedHead={isDetachedHead}
+        commitSearch={commitSearch}
+        onCommitSearchChange={onCommitSearchChange}
+        sidebarHidden={sidebarCollapsed}
+        onToggleSidebar={sidebarCollapsed ? onExpandSidebar : onCollapseSidebar}
+        onRefresh={onRefresh}
+        onFetch={onFetch}
+        onPull={onPull}
+        onPush={onPush}
+        onStash={onStash}
+        onPopStash={onPopStash}
+        onUndoLastCommit={onUndoLastCommit}
+        activeCommandAction={activeCommandAction}
+        onCheckoutBranch={onCheckoutBranch}
+        onCreateBranch={onCreateBranch}
+      />
+
+      <main
+        className={`workspace ${sidebarCollapsed ? "isSidebarHidden" : ""}`}
+        style={{ "--left-width": `${draftLeft}px`, "--right-width": `${draftRight}px` } as CSSProperties}
+      >
+        <aside className="pane" aria-label="Branches" inert={sidebarCollapsed}>
+          <RepoSidebar
+            activeSnapshot={activeSnapshot}
+            filter={sidebarFilter}
+            onFilterChange={onSidebarFilterChange}
+            onCheckoutBranch={onCheckoutBranch}
+            onCreateBranchAt={onCreateBranchAt}
+            onDeleteBranch={onDeleteBranch}
+            onSelectBranchTip={onSelectBranchTip}
+          />
+        </aside>
+
+        {/* Always rendered: the grid has a column for it in both states. */}
+        <ResizeHandle
+          side="left"
+          width={draftLeft}
+          isDragging={dragging === "left"}
+          disabled={sidebarCollapsed}
+          onStart={startDrag}
+          onNudge={nudge}
         />
-      ) : null}
 
-      <main className={`workspace ${sidebarCollapsed ? "isSidebarCollapsed" : ""}`}>
-        {sidebarCollapsed ? (
-          <aside className="sidebarRail">
-            <button
-              className="sidebarRailButton"
-              type="button"
-              onClick={onExpandSidebar}
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
-            >
-              <PanelRightIcon />
-            </button>
-            <div className="sidebarRailDivider" />
-            <div className="sidebarRailSection" title="Local Branches">
-              <LocalIcon />
-              <span className="sidebarRailSectionTooltip">Local</span>
-            </div>
-            <div className="sidebarRailSection" title="Remote Branches">
-              <RemoteIcon />
-              <span className="sidebarRailSectionTooltip">Remote</span>
-            </div>
-            <div className="sidebarRailDivider" />
-            <div className="sidebarRailSection" title="Pull Requests">
-              <PullRequestIcon />
-              <span className="sidebarRailSectionTooltip">Pull Requests</span>
-            </div>
-          </aside>
-        ) : (
-          <aside className="sidebar leftPane">
-            <RepoSidebar
-              activeSnapshot={activeSnapshot}
-              activeTab={activeTab}
-              filter={sidebarFilter}
-              onFilterChange={onSidebarFilterChange}
-              onCheckoutBranch={onCheckoutBranch}
-              onCreateBranch={onCreateBranch}
-              onSelectBranchTip={onSelectBranchTip}
-              onCollapse={onCollapseSidebar}
-            />
-          </aside>
-        )}
-
-        <section className="centerPane">
-          <div className="panelHeader">
-            <h2>Commit Graph</h2>
-            <div className="headerTools" />
-          </div>
-
-          {selectedWorkingTreeFile && activeTab && activeProfile ? (
-            <WorkingTreeDiffView
+        <section className="pane centerPane" aria-label="History">
+          {selectedWorkingTreeFile && activeTab ? (
+            <WorkingTreeDiff
+              refreshToken={lastRefreshedAt}
               key={`${activeTab.id}:${selectedWorkingTreeFile.staged ? "staged" : "unstaged"}:${selectedWorkingTreeFile.path}`}
-              activeProfileId={activeProfile.id}
               activeTab={activeTab}
               file={selectedWorkingTreeFile}
               onClose={onCloseWorkingTreeFile}
             />
-          ) : activeTab == null ? (
-            <div className="historyTable">
-              <div className="heroState">
-                <div className="heroOrb" />
-                <div>
-                  <h1>HydraGit desktop</h1>
-                  <p>
-                    Native Rust backend, modern web UI, profile-scoped workspaces, and a Git-first
-                    three-pane flow built for daily repository work.
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : !activeSnapshot && loadingSnapshot === activeTab.id ? (
-            <div className="historyTable">
-              <div className="emptyPanel">
-                <h3>Refreshing repository</h3>
-                <p>Loading history, branches, and working tree state.</p>
-              </div>
-            </div>
           ) : !activeSnapshot ? (
-            <div className="historyTable">
-              <div className="emptyPanel">
-                <h3>Repository did not load</h3>
-                <p>{snapshotError ?? "HydraGit has not loaded history for this tab yet."}</p>
-                <button className="primaryButton" type="button" onClick={onRefresh}>
-                  Retry
-                </button>
-              </div>
+            <div className="placeholder">
+              {snapshotError && loadingSnapshot !== activeTab?.id ? (
+                <>
+                  <h2>This repository did not open</h2>
+                  <p className="selectable">{snapshotError}</p>
+                  <button className="button" type="button" onClick={onRefresh}>Try again</button>
+                </>
+              ) : (
+                <p>Reading history…</p>
+              )}
             </div>
           ) : (
             <CommitGraph
@@ -265,20 +282,36 @@ export function AppWorkspace({
               branches={activeSnapshot?.branches}
               selectedCommitHash={selectedCommitHash}
               scrollRequest={commitScrollRequest}
+              uncommittedCount={uncommittedCount}
+              onSelectUncommitted={onBackFromCommit}
               onSelectCommit={onSelectCommit}
               onCheckoutCommit={onCheckoutCommit}
-              onCreateBranchFromCommit={onCreateBranchFromCommit}
+              onCreateBranchFromCommit={onCreateBranchAt}
+              onCherryPickCommit={onCherryPickCommit}
+              onRevertCommit={onRevertCommit}
+              onOpenCommitOnRemote={onOpenCommitOnRemote}
+              onUndoLastCommit={onUndoLastCommit}
               onCheckoutBranch={onCheckoutBranch}
               canLoadMore={canLoadMoreHistory}
               loadingMore={loadingMoreHistory}
               onLoadMore={onLoadMoreHistory}
+              dateFormat={dateFormat}
             />
           )}
         </section>
 
-        <ChangesSidebar
+        <ResizeHandle
+          side="right"
+          width={draftRight}
+          isDragging={dragging === "right"}
+          onStart={startDrag}
+          onNudge={nudge}
+        />
+
+        <aside className="pane" aria-label={selectedCommitHash ? "Commit" : "Changes"}>
+          <ChangesSidebar
+          repositoryBusy={repositoryBusy}
           activeTab={activeTab}
-          activeProfileId={activeProfile?.id ?? null}
           activeSnapshot={activeSnapshot}
           selectedCommitHash={selectedCommitHash}
           selectedCommitDetails={selectedCommitDetails}
@@ -287,163 +320,27 @@ export function AppWorkspace({
           commitMessage={commitMessage}
           commitDescription={commitDescription}
           selectedWorkingTreeFile={selectedWorkingTreeFile}
-          onCommitMessageChange={(value) => {
-            startTransition(() => {
-              onCommitMessageChange(value);
-            });
-          }}
-          onCommitDescriptionChange={(value) => {
-            startTransition(() => {
-              onCommitDescriptionChange(value);
-            });
-          }}
+          workingTreeOperation={workingTreeOperation}
+          onCommitMessageChange={onCommitMessageChange}
+          onCommitDescriptionChange={onCommitDescriptionChange}
           onSelectWorkingTreeFile={onSelectWorkingTreeFile}
           onCommit={onCommit}
           onBackFromCommit={onBackFromCommit}
           onResolveConflictSide={onResolveConflictSide}
           onOpenConflictResolver={onOpenConflictResolver}
           onStageAll={onStageAll}
-          onStageFile={onStageFile}
           onStagePaths={onStagePaths}
-          onUnstageFile={onUnstageFile}
           onUnstagePaths={onUnstagePaths}
           onDiscardPaths={onDiscardPaths}
           onIgnorePath={onIgnorePath}
+          onRevealFile={onRevealFile}
+          onAbortOperation={onAbortOperation}
+          onContinueOperation={onContinueOperation}
           isDetachedHead={isDetachedHead}
+          confirmDiscard={confirmDiscard}
         />
+        </aside>
       </main>
     </div>
   );
-}
-
-function PanelRightIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 4h16v16H4V4zm2 2v12h12V6H6z" />
-      <path d="M15 4v16" />
-    </svg>
-  );
-}
-
-function LocalIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 7h14v10H5zM8 19h8" />
-    </svg>
-  );
-}
-
-function RemoteIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M6 18h12a3 3 0 0 0 0-6 4.5 4.5 0 0 0-8.63-1.64A4 4 0 0 0 6 18Z" />
-    </svg>
-  );
-}
-
-function PullRequestIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M7 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm10 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM7 9v8m10-8-6 6m0-8 6 6" />
-    </svg>
-  );
-}
-
-function WorkingTreeDiffView({
-  activeProfileId,
-  activeTab,
-  file,
-  onClose,
-}: {
-  activeProfileId: string;
-  activeTab: RepoTab;
-  file: SelectedWorkingTreeFile;
-  onClose: () => void;
-}) {
-  const [patch, setPatch] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const untracked = !file.staged && file.status.toLowerCase().includes("untracked");
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setPatch("");
-
-    invoke<string>("load_working_tree_file_diff", {
-      profileId: activeProfileId,
-      repoPath: activeTab.path,
-      filePath: file.path,
-      staged: file.staged,
-      untracked,
-    })
-      .then((nextPatch) => {
-        if (!cancelled) {
-          setPatch(nextPatch);
-        }
-      })
-      .catch((nextError: unknown) => {
-        if (!cancelled) {
-          setError(nextError instanceof Error ? nextError.message : String(nextError));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeProfileId, activeTab.path, file.path, file.staged, untracked]);
-
-  return (
-    <div className="workingTreeDiffPane">
-      <div className="workingTreeDiffHeader">
-        <div>
-          <span className="sectionTitle">{file.staged ? "Staged Diff" : "Unstaged Diff"}</span>
-          <h3 title={file.path}>{file.path}</h3>
-        </div>
-        <div className="workingTreeDiffHeaderActions">
-          <span className={`changeStatusBadge ${statusClassName(file.status)}`}>{file.status}</span>
-          <button
-            type="button"
-            className="diffCloseButton"
-            onClick={onClose}
-            aria-label="Close diff"
-            title="Close diff"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-      </div>
-      {loading ? (
-        <p className="commitInspectorDiffMessage">Loading diff...</p>
-      ) : error ? (
-        <p className="commitInspectorDiffMessage isError">{error}</p>
-      ) : patch.trim().length === 0 ? (
-        <p className="commitInspectorDiffMessage">No textual diff for this file.</p>
-      ) : (
-        <DiffView patch={patch} filePath={file.path} />
-      )}
-    </div>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="m4.5 4.5 7 7m0-7-7 7" />
-    </svg>
-  );
-}
-
-function statusClassName(status: string) {
-  const normalized = status.toLowerCase();
-  if (normalized.includes("add") || normalized.includes("untracked")) return "isAdded";
-  if (normalized.includes("delete")) return "isDeleted";
-  if (normalized.includes("rename")) return "isRenamed";
-  return "isModified";
 }

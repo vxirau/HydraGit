@@ -1,46 +1,54 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+
+const avatarUrls = new Map<string, Promise<string>>();
+
+/** The webview cannot read local files, so the backend hands over the bytes. */
+function loadAvatar(path: string) {
+  let url = avatarUrls.get(path);
+  if (!url) {
+    url = invoke<ArrayBuffer>("load_avatar", { path })
+      .then((bytes) => URL.createObjectURL(new Blob([bytes])));
+    url.catch(() => avatarUrls.delete(path));
+    avatarUrls.set(path, url);
+  }
+  return url;
+}
 
 interface ProfileAvatarLike {
   name: string;
   profile_avatar_path?: string;
 }
 
-interface ProfileAvatarProps {
-  profile: ProfileAvatarLike | null;
-  className?: string;
-  imageClassName?: string;
-}
-
-export function ProfileAvatar({
-  profile,
-  className = "profileAvatar",
-  imageClassName = "profileAvatarImage",
-}: ProfileAvatarProps) {
+export function ProfileAvatar({ profile }: { profile: ProfileAvatarLike | null }) {
   const avatarPath = profile?.profile_avatar_path?.trim() ?? "";
-  const [broken, setBroken] = useState(false);
+  const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
-    setBroken(false);
-  }, [avatarPath]);
-
-  const src = useMemo(() => {
-    if (!avatarPath || broken) {
-      return null;
+    let cancelled = false;
+    setSrc(null);
+    if (avatarPath) {
+      loadAvatar(avatarPath).then(
+        (url) => {
+          if (!cancelled) setSrc(url);
+        },
+        () => undefined,
+      );
     }
-    return convertFileSrc(avatarPath);
-  }, [avatarPath, broken]);
+    return () => {
+      cancelled = true;
+    };
+  }, [avatarPath]);
 
   const fallback = initialsForName(profile?.name ?? "");
 
   return (
-    <span className={className} aria-hidden="true">
+    <span className="avatar" aria-hidden="true">
       {src ? (
         <img
-          className={imageClassName}
           src={src}
           alt=""
-          onError={() => setBroken(true)}
+          onError={() => setSrc(null)}
         />
       ) : (
         fallback

@@ -3,7 +3,12 @@
 HydraGit now uses a local SQLite database instead of a single JSON blob for app configuration.
 
 Database location:
-- macOS: `~/Library/Application Support/com.Project K.HydraGit/state.db`
+- macOS: `~/Library/Application Support/com.Project-K.HydraGit/state.db`
+- Linux: `~/.config/hydragit/state.db`
+- Windows: `%APPDATA%\Project K\HydraGit\config\state.db`
+
+Set `HYDRAGIT_CONFIG_DIR` to use another folder. The database, SSH keys, `known_hosts`, and import
+archives all move with it, and the session ignores the single-instance lock and saved window position.
 
 Legacy migration:
 - If `state.db` does not exist and the old `state.json` is present in the same config directory,
@@ -30,7 +35,10 @@ Import archive area:
 Design notes:
 - Writes are transactional and replace the persisted config snapshot atomically.
 - Git repository contents are not stored here; this database only tracks HydraGit app metadata.
-- Provider access tokens are currently stored locally in the database. A future hardening pass can
-  move secrets into the macOS keychain while keeping the same relational config model.
+- Provider access tokens are stored in the database as plain text, readable only by the current user
+  (mode 0600). Moving them to the system keychain is still open.
+- A damaged database is renamed to `state.db.damaged-<timestamp>` and reported at startup. If it cannot
+  be read for another reason, the session runs in memory so the file is never overwritten.
+- A change that cannot be saved is rolled back in memory too.
 - GitKraken imports are treated as migrations, not live links. After import, HydraGit works from
   its own database and archived snapshot files.

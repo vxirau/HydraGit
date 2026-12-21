@@ -1,246 +1,216 @@
-import type { BranchInfo, HistoryEntry, HistoryRef } from "../../../types";
+import type { HistoryEntry } from "../../../types";
 
-type GraphTransitionKind = "carry" | "primary" | "merge";
-export type GraphLineStyle = "active" | "stale";
+/** Color 0 is the checked-out branch, 1 to 6 the others, 7 the gray of an unknown branch. */
+const BRANCH_COLORS = 6;
+const UNKNOWN_COLOR = 7;
 
-interface ActiveLane {
-  commit: string;
-  color_index: number;
-  line_style: GraphLineStyle;
+/** A line in one row. `in` ends at the commit, `out` starts there, `pass` runs through. */
+export interface GraphLine {
+  kind: "pass" | "in" | "out";
+  lane: number;
+  color: number;
+  branch: number;
 }
 
-interface BranchSignals {
-  stale_names: Set<string>;
-  stale_tip_hashes: Set<string>;
+/**
+ * One lane from its first row to the commit it leads to. When it does not start
+ * or end at a commit of its own, `fromLane` or `toLane` is the lane it comes
+ * from (a merge) or returns to.
+ */
+export interface GraphBranch {
+  lane: number;
+  color: number;
+  from: number;
+  fromLane: number;
+  /** The row after the last one when the branch goes on beyond the list. */
+  to: number;
+  toLane: number;
 }
 
-export interface GraphLayoutTransition {
-  from_lane: number;
-  to_lane: number;
-  color_index: number;
-  kind: GraphTransitionKind;
-  hash: string;
-  line_style: GraphLineStyle;
+/** A merge that takes in a branch which already has a lane. */
+export interface GraphJoin {
+  row: number;
+  branch: number;
 }
 
-export interface GraphLayoutRow {
+export interface GraphRow {
   entry: HistoryEntry;
   lane: number;
-  lane_count: number;
-  node_color_index: number;
-  node_line_style: GraphLineStyle;
-  has_incoming: boolean;
-  transitions: GraphLayoutTransition[];
-  refs: HistoryRef[];
-  has_live_ref: boolean;
-  has_stale_ref: boolean;
-  local_ref_names: string[];
-  stale_ref_names: string[];
+  color: number;
+  /** Index in `GraphLayout.branches`. */
+  branch: number;
+  merge: boolean;
+  /** Known not to be part of the checked-out branch. */
+  elsewhere: boolean;
+  lines: GraphLine[];
 }
 
-export function buildGraphLayout(history: HistoryEntry[], branches: BranchInfo[] = []): GraphLayoutRow[] {
-  const rows: GraphLayoutRow[] = [];
-  let nextColorIndex = 0;
-  let active: ActiveLane[] = [];
-  const branchSignals = buildBranchSignals(history, branches);
+export interface GraphLayout {
+  rows: GraphRow[];
+  branches: GraphBranch[];
+  joins: GraphJoin[];
+  laneCount: number;
+  /** The row of the checked-out commit, or -1. */
+  headRow: number;
+  /** False for a search result: commits between the rows are missing. */
+  complete: boolean;
+}
 
-  for (const entry of history) {
-    const commitId = entry.full_hash || entry.hash;
-    let lane = active.findIndex((item) => item.commit === commitId);
-    let insertedTip = false;
+interface Lane {
+  /** The commit this lane runs down to. */
+  target: string;
+  color: number;
+  branch: number;
+}
 
-    if (lane === -1) {
-      lane = active.length;
-      active = [
-        ...active,
-        {
-          commit: commitId,
-          color_index: nextColorIndex,
-          line_style: branchSignals.stale_tip_hashes.has(commitId) ? "stale" : "active",
-        },
-      ];
-      nextColorIndex += 1;
-      insertedTip = true;
+const commitId = (entry: HistoryEntry) => entry.full_hash || entry.hash;
+
+/**
+ * Gives every commit a lane. A lane keeps its column until the commit it leads
+ * to, so rows join without any lane shifting sideways, and a color picked
+ * against its neighbours stays different from them.
+ *
+ * `openEnded` says that older commits exist beyond the list. Lanes to a missing
+ * parent then run off the end; otherwise (a search result) they are not drawn.
+ */
+export function buildGraphLayout(
+  history: HistoryEntry[],
+  { head, openEnded = false }: { head?: string | null; openEnded?: boolean } = {},
+): GraphLayout {
+  const byId = new Map(history.map((entry) => [commitId(entry), entry]));
+  const trunk = firstParentChain(byId, head);
+  const hasHoles = !openEnded && history.some((entry) => entry.parents.some((parent) => parent && !byId.has(parent)));
+  const reachable = hasHoles ? null : reachableFrom(byId, head);
+  const lanes: Array<Lane | null> = [];
+  const rows: GraphRow[] = [];
+  const branches: GraphBranch[] = [];
+  const joins: GraphJoin[] = [];
+  let headRow = -1;
+  let trunkLeft = trunk.size;
+  let laneCount = 1;
+
+  const open = (lane: number, target: string, color: number, from: number, fromLane = lane) => {
+    lanes[lane] = { target, color, branch: branches.length };
+    branches.push({ lane, color, from, fromLane, to: history.length, toLane: lane });
+  };
+
+  /** Column 0 belongs to the checked-out branch, also above its first commit. */
+  const claim = (target: string, row: number, fromLane?: number) => {
+    let index = trunkLeft > 0 ? 1 : 0;
+    while (lanes[index]) index += 1;
+    while (lanes.length < index) lanes.push(null);
+    const seed = branchSeed(byId.get(target)) ?? (hasHoles ? null : target);
+    open(index, target, pickColor(lanes, index, seed), row, fromLane);
+    return index;
+  };
+
+  for (const [index, entry] of history.entries()) {
+    const id = commitId(entry);
+    const [firstParent, ...mergedParents] = [...new Set(entry.parents.filter(Boolean))];
+    const isDrawn = (parent?: string) => parent != null && (openEnded || byId.has(parent));
+    const lines: GraphLine[] = [];
+    const incoming: number[] = [];
+    lanes.forEach((item, position) => {
+      if (!item) return;
+      const ends = item.target === id;
+      if (ends) incoming.push(position);
+      lines.push({ kind: ends ? "in" : "pass", lane: position, color: item.color, branch: item.branch });
+    });
+
+    let lane: number;
+    if (trunk.has(id)) {
+      lane = 0;
+      trunkLeft -= 1;
+      if (headRow < 0) {
+        headRow = index;
+        open(0, id, 0, index);
+      }
+    } else {
+      lane = incoming[0] ?? claim(id, index);
     }
+    const { color, branch } = lanes[lane]!;
+    let widest = Math.max(lane, ...lines.map((line) => line.lane));
 
-    const before = active.map((item) => ({ ...item }));
-    const currentLane = before[lane];
-    const localRefs = entry.refs.filter((ref) => ref.kind === "local_branch");
-    const remoteRefs = entry.refs.filter((ref) => ref.kind === "remote_branch");
-    const staleRefNames = localRefs
-      .filter((ref) => branchSignals.stale_names.has(ref.name))
-      .map((ref) => ref.name);
-    const localRefNames = localRefs.map((ref) => ref.name);
-    const hasStaleRef = staleRefNames.length > 0;
-    const nodeLineStyle: GraphLineStyle = hasStaleRef ? "stale" : "active";
-    const hasLiveRef = localRefs.length > 0 || remoteRefs.length > 0;
-    const transitions: GraphLayoutTransition[] = [];
-    const after = before.filter((_, index) => index !== lane);
-    const parents = entry.parents.filter(Boolean);
-
-    if (parents.length > 0) {
-      const primaryParentLane = placePrimaryParent(
-        after,
-        lane,
-        parents[0],
-        currentLane.color_index,
-        nodeLineStyle,
-      );
-      transitions.push({
-        from_lane: lane,
-        to_lane: primaryParentLane,
-        color_index: currentLane.color_index,
-        kind: "primary",
-        hash: parents[0],
-        line_style: nodeLineStyle,
-      });
-
-      let insertCursor = primaryParentLane + 1;
-      for (const parent of parents.slice(1)) {
-        const existingIndex = after.findIndex((item) => item.commit === parent);
-        const parentColor = existingIndex >= 0 ? after[existingIndex].color_index : nextColorIndex++;
-        const parentLineStyle: GraphLineStyle = existingIndex >= 0
-          ? after[existingIndex].line_style
-          : "active";
-        const transitionLineStyle = mergeLineStyles(nodeLineStyle, parentLineStyle);
-
-        if (existingIndex === -1) {
-          after.splice(insertCursor, 0, {
-            commit: parent,
-            color_index: parentColor,
-            line_style: parentLineStyle,
-          });
-          transitions.push({
-            from_lane: lane,
-            to_lane: insertCursor,
-            color_index: parentColor,
-            kind: "merge",
-            hash: parent,
-            line_style: transitionLineStyle,
-          });
-          insertCursor += 1;
-        } else {
-          transitions.push({
-            from_lane: lane,
-            to_lane: existingIndex,
-            color_index: parentColor,
-            kind: "merge",
-            hash: parent,
-            line_style: transitionLineStyle,
-          });
-        }
-      }
+    // Lanes that end here still hold their column, so no new lane reuses it in this row.
+    for (const parent of mergedParents.filter(isDrawn)) {
+      const existing = lanes.findIndex((item) => item?.target === parent);
+      const target = existing >= 0 ? existing : claim(parent, index, lane);
+      const merged = lanes[target]!;
+      if (existing >= 0) joins.push({ row: index, branch: merged.branch });
+      lines.push({ kind: "out", lane: target, color: merged.color, branch: merged.branch });
+      widest = Math.max(widest, target);
     }
-
-    for (let index = 0; index < before.length; index += 1) {
-      if (index === lane) {
-        continue;
-      }
-      const laneItem = before[index];
-      const nextIndex = after.findIndex((item) => item.commit === laneItem.commit);
-      if (nextIndex === -1) {
-        continue;
-      }
-      transitions.push({
-        from_lane: index,
-        to_lane: nextIndex,
-        color_index: laneItem.color_index,
-        kind: "carry",
-        hash: laneItem.commit,
-        line_style: laneItem.line_style,
-      });
+    const goesOn = isDrawn(firstParent);
+    for (const position of new Set([...incoming, lane])) {
+      if (position === lane && goesOn) continue;
+      Object.assign(branches[lanes[position]!.branch], { to: index, toLane: lane });
+      lanes[position] = null;
+    }
+    if (goesOn) {
+      lanes[lane] = { target: firstParent, color, branch };
+      lines.push({ kind: "out", lane, color, branch });
     }
 
     rows.push({
       entry,
       lane,
-      lane_count: Math.max(before.length, after.length, lane + 1),
-      node_color_index: currentLane.color_index,
-      node_line_style: nodeLineStyle,
-      has_incoming: !insertedTip,
-      transitions,
-      refs: entry.refs.filter(
-        (ref) =>
-          ref.kind === "local_branch" ||
-          ref.kind === "remote_branch" ||
-          ref.kind === "tag" ||
-          ref.current,
-      ),
-      has_live_ref: hasLiveRef,
-      has_stale_ref: hasStaleRef,
-      local_ref_names: localRefNames,
-      stale_ref_names: staleRefNames,
+      color,
+      branch,
+      merge: mergedParents.length > 0,
+      elsewhere: reachable != null && !reachable.has(id),
+      lines,
     });
-
-    active = after;
+    laneCount = Math.max(laneCount, widest + 1);
   }
 
-  return rows;
+  return { rows, branches, joins, laneCount, headRow, complete: !hasHoles };
 }
 
-function buildBranchSignals(history: HistoryEntry[], branches: BranchInfo[]): BranchSignals {
-  const refHashByName = new Map<string, string>();
-  for (const entry of history) {
-    const commitId = entry.full_hash || entry.hash;
-    for (const ref of entry.refs) {
-      if (
-        (ref.kind === "local_branch" || ref.kind === "remote_branch") &&
-        !refHashByName.has(ref.name)
-      ) {
-        refHashByName.set(ref.name, commitId);
-      }
-    }
+function firstParentChain(byId: Map<string, HistoryEntry>, head?: string | null) {
+  const chain = new Set<string>();
+  let entry = head ? byId.get(head) : undefined;
+  while (entry) {
+    chain.add(commitId(entry));
+    entry = byId.get(entry.parents[0]);
   }
-
-  const staleNames = new Set<string>();
-  const staleTipHashes = new Set<string>();
-
-  for (const branch of branches) {
-    if (!branch.upstream) {
-      continue;
-    }
-    const upstreamHash = refHashByName.get(branch.upstream);
-    if (!upstreamHash) {
-      continue;
-    }
-    if (upstreamHash !== branch.hash) {
-      staleNames.add(branch.name);
-      staleTipHashes.add(branch.hash);
-    }
-  }
-
-  return {
-    stale_names: staleNames,
-    stale_tip_hashes: staleTipHashes,
-  };
+  return chain;
 }
 
-function placePrimaryParent(
-  lanes: ActiveLane[],
-  preferredIndex: number,
-  commit: string,
-  colorIndex: number,
-  lineStyle: GraphLineStyle,
-) {
-  const existingIndex = lanes.findIndex((item) => item.commit === commit);
-  let targetLineStyle = lineStyle;
-  if (existingIndex >= 0) {
-    targetLineStyle = mergeLineStyles(lineStyle, lanes[existingIndex].line_style);
-    lanes.splice(existingIndex, 1);
+function reachableFrom(byId: Map<string, HistoryEntry>, head?: string | null) {
+  if (!head || !byId.has(head)) return null;
+  const seen = new Set([head]);
+  // A Set visits the values added while it is being read.
+  for (const id of seen) {
+    for (const parent of byId.get(id)!.parents) {
+      if (byId.has(parent)) seen.add(parent);
+    }
   }
-
-  const targetIndex = Math.min(preferredIndex, lanes.length);
-  lanes.splice(targetIndex, 0, {
-    commit,
-    color_index: colorIndex,
-    line_style: targetLineStyle,
-  });
-  return targetIndex;
+  return seen;
 }
 
-function mergeLineStyles(left: GraphLineStyle, right: GraphLineStyle): GraphLineStyle {
-  if (left === "stale" && right === "stale") {
-    return "stale";
+function branchSeed(entry?: HistoryEntry) {
+  const ref =
+    entry?.refs.find((item) => item.kind === "local_branch") ??
+    entry?.refs.find((item) => item.kind === "remote_branch");
+  // A branch and its remote get the same color.
+  return ref?.name.slice(ref.kind === "remote_branch" ? ref.name.indexOf("/") + 1 : 0);
+}
+
+/**
+ * The branch's own color, unless another open lane has it; never that of a
+ * neighbour. Without a seed the branch is unknown.
+ */
+function pickColor(lanes: Array<Lane | null>, index: number, seed: string | null) {
+  if (seed == null) return UNKNOWN_COLOR;
+  let hash = 2166136261;
+  for (const character of seed) {
+    hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), 16777619);
   }
-  return "active";
+  const choices = Array.from({ length: BRANCH_COLORS }, (_, step) => 1 + (((hash >>> 0) + step) % BRANCH_COLORS));
+  const inUse = new Set(lanes.map((item) => item?.color));
+  return (
+    choices.find((color) => !inUse.has(color)) ??
+    choices.find((color) => color !== lanes[index - 1]?.color && color !== lanes[index + 1]?.color) ??
+    choices[0]
+  );
 }

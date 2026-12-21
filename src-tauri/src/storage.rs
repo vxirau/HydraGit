@@ -1,16 +1,22 @@
 use crate::models::{
-    AppPreferences, GitHost, IntegrationProvider, PersistedState, Profile, ProviderIntegration,
-    RecentRepo, RepoTab, default_integrations,
+    AppPreferences, DateFormat, GitHost, IntegrationProvider, PersistedState, Profile,
+    ProviderIntegration, PullStrategy, RecentRepo, RepoTab, default_integrations,
 };
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const SCHEMA_VERSION: i64 = 2;
 
 pub struct ConfigDatabase {
     db_path: PathBuf,
     legacy_json_path: PathBuf,
+}
+
+pub struct LoadedState {
+    pub state: PersistedState,
+    pub notice: Option<String>,
 }
 
 impl ConfigDatabase {
@@ -21,7 +27,29 @@ impl ConfigDatabase {
         }
     }
 
-    pub fn load_state(&self) -> Result<PersistedState> {
+    /// Loads the saved state. A corrupt database is moved aside, never deleted,
+    /// and the returned notice says where it went.
+    pub fn load(&self) -> Result<LoadedState> {
+        match self.load_state() {
+            Ok(state) => Ok(LoadedState {
+                state,
+                notice: None,
+            }),
+            Err(error) if is_corrupt(&error) => {
+                let backup = self.set_aside()?;
+                Ok(LoadedState {
+                    state: self.load_state()?,
+                    notice: Some(format!(
+                        "HydraGit's settings were damaged, so it started with new ones. The old file is at {}",
+                        backup.display()
+                    )),
+                })
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn load_state(&self) -> Result<PersistedState> {
         let mut connection = self.open_connection()?;
         self.initialize_schema(&connection)?;
 
@@ -32,13 +60,27 @@ impl ConfigDatabase {
         self.read_state(&connection)
     }
 
-    pub fn save_state(&self, state: &PersistedState) -> Result<()> {
+    pub fn save(&self, state: &PersistedState) -> Result<()> {
         let mut connection = self.open_connection()?;
-        self.initialize_schema(&connection)?;
         let transaction = connection.transaction()?;
         self.write_state(&transaction, state)?;
         transaction.commit()?;
         Ok(())
+    }
+
+    fn set_aside(&self) -> Result<PathBuf> {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let backup = self.db_path.with_extension(format!("db.damaged-{timestamp}"));
+        std::fs::rename(&self.db_path, &backup)
+            .with_context(|| format!("Unable to move {}", self.db_path.display()))?;
+        // The write-ahead log belongs to the old file and may hold its last changes.
+        for suffix in ["-wal", "-shm"] {
+            let _ = std::fs::rename(with_suffix(&self.db_path, suffix), with_suffix(&backup, suffix));
+        }
+        Ok(backup)
     }
 
     fn open_connection(&self) -> Result<Connection> {
@@ -51,6 +93,8 @@ impl ConfigDatabase {
         let connection = Connection::open(&self.db_path).with_context(|| {
             format!("Unable to open config database {}", self.db_path.display())
         })?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        restrict_to_owner(&self.db_path)?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
@@ -78,7 +122,14 @@ impl ConfigDatabase {
               default_branch_name TEXT NOT NULL,
               graph_commit_limit INTEGER NOT NULL,
               lazy_load_graph INTEGER NOT NULL,
-              remember_tabs INTEGER NOT NULL
+              remember_tabs INTEGER NOT NULL,
+              pull_strategy TEXT NOT NULL DEFAULT 'merge',
+              auto_stash INTEGER NOT NULL DEFAULT 0,
+              confirm_discard INTEGER NOT NULL DEFAULT 1,
+              date_format TEXT NOT NULL DEFAULT 'relative',
+              diff_tab_width INTEGER NOT NULL DEFAULT 4,
+              left_sidebar_width INTEGER NOT NULL DEFAULT 288,
+              right_sidebar_width INTEGER NOT NULL DEFAULT 380
             );
 
             CREATE TABLE IF NOT EXISTS profiles (
@@ -135,6 +186,7 @@ impl ConfigDatabase {
         )?;
 
         self.ensure_profile_avatar_column(connection)?;
+        self.ensure_preferences_columns(connection)?;
 
         connection.execute(
             "INSERT INTO schema_meta(key, value) VALUES ('schema_version', ?1)
@@ -176,6 +228,34 @@ impl ConfigDatabase {
         Ok(())
     }
 
+    /// Preferences added after the initial schema. Existing databases predate these
+    /// columns, so add any that are missing with the same defaults as a fresh install.
+    fn ensure_preferences_columns(&self, connection: &Connection) -> Result<()> {
+        let mut statement = connection.prepare("PRAGMA table_info(preferences)")?;
+        let existing: Vec<String> = statement
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        for (column, definition) in [
+            ("pull_strategy", "TEXT NOT NULL DEFAULT 'merge'"),
+            ("auto_stash", "INTEGER NOT NULL DEFAULT 0"),
+            ("confirm_discard", "INTEGER NOT NULL DEFAULT 1"),
+            ("date_format", "TEXT NOT NULL DEFAULT 'relative'"),
+            ("diff_tab_width", "INTEGER NOT NULL DEFAULT 4"),
+            ("left_sidebar_width", "INTEGER NOT NULL DEFAULT 288"),
+            ("right_sidebar_width", "INTEGER NOT NULL DEFAULT 380"),
+        ] {
+            if !existing.iter().any(|name| name == column) {
+                connection.execute(
+                    &format!("ALTER TABLE preferences ADD COLUMN {column} {definition}"),
+                    [],
+                )?;
+            }
+        }
+
+        Ok(())
+    }
+
     fn migrate_legacy_json_if_needed(&self, connection: &mut Connection) -> Result<()> {
         if !self.legacy_json_path.exists() {
             return Ok(());
@@ -187,12 +267,14 @@ impl ConfigDatabase {
                 self.legacy_json_path.display()
             )
         })?;
-        let legacy_state: PersistedState = serde_json::from_str(&raw).with_context(|| {
-            format!(
-                "Unable to parse legacy config file {}",
-                self.legacy_json_path.display()
-            )
-        })?;
+        let Ok(legacy_state) = serde_json::from_str::<PersistedState>(&raw) else {
+            // Keep it for its owner, but do not trip over it on every launch.
+            std::fs::rename(
+                &self.legacy_json_path,
+                self.legacy_json_path.with_extension("json.damaged"),
+            )?;
+            return Ok(());
+        };
 
         let transaction = connection.transaction()?;
         self.write_state(&transaction, &legacy_state)?;
@@ -220,7 +302,9 @@ impl ConfigDatabase {
 
         let preferences = connection
             .query_row(
-                "SELECT auto_fetch_interval_minutes, auto_prune, default_branch_name, graph_commit_limit, lazy_load_graph, remember_tabs
+                "SELECT auto_fetch_interval_minutes, auto_prune, default_branch_name, graph_commit_limit, lazy_load_graph, remember_tabs,
+                        pull_strategy, auto_stash, confirm_discard, date_format, diff_tab_width,
+                        left_sidebar_width, right_sidebar_width
                  FROM preferences WHERE id = 1",
                 [],
                 |row| {
@@ -231,6 +315,13 @@ impl ConfigDatabase {
                         graph_commit_limit: row.get::<_, i64>(3)? as usize,
                         lazy_load_graph: row.get::<_, i64>(4)? != 0,
                         remember_tabs: row.get::<_, i64>(5)? != 0,
+                        pull_strategy: parse_pull_strategy(&row.get::<_, String>(6)?),
+                        auto_stash: row.get::<_, i64>(7)? != 0,
+                        confirm_discard: row.get::<_, i64>(8)? != 0,
+                        date_format: parse_date_format(&row.get::<_, String>(9)?),
+                        diff_tab_width: row.get::<_, i64>(10)? as u8,
+                        left_sidebar_width: row.get::<_, i64>(11)? as u32,
+                        right_sidebar_width: row.get::<_, i64>(12)? as u32,
                     })
                 },
             )
@@ -368,15 +459,24 @@ impl ConfigDatabase {
         )?;
 
         transaction.execute(
-            "INSERT INTO preferences(id, auto_fetch_interval_minutes, auto_prune, default_branch_name, graph_commit_limit, lazy_load_graph, remember_tabs)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO preferences(id, auto_fetch_interval_minutes, auto_prune, default_branch_name, graph_commit_limit, lazy_load_graph, remember_tabs,
+                                     pull_strategy, auto_stash, confirm_discard, date_format, diff_tab_width,
+                                     left_sidebar_width, right_sidebar_width)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(id) DO UPDATE SET
                auto_fetch_interval_minutes = excluded.auto_fetch_interval_minutes,
                auto_prune = excluded.auto_prune,
                default_branch_name = excluded.default_branch_name,
                graph_commit_limit = excluded.graph_commit_limit,
                lazy_load_graph = excluded.lazy_load_graph,
-               remember_tabs = excluded.remember_tabs",
+               remember_tabs = excluded.remember_tabs,
+               pull_strategy = excluded.pull_strategy,
+               auto_stash = excluded.auto_stash,
+               confirm_discard = excluded.confirm_discard,
+               date_format = excluded.date_format,
+               diff_tab_width = excluded.diff_tab_width,
+               left_sidebar_width = excluded.left_sidebar_width,
+               right_sidebar_width = excluded.right_sidebar_width",
             params![
                 state.preferences.auto_fetch_interval_minutes as i64,
                 bool_to_int(state.preferences.auto_prune),
@@ -384,6 +484,13 @@ impl ConfigDatabase {
                 state.preferences.graph_commit_limit as i64,
                 bool_to_int(state.preferences.lazy_load_graph),
                 bool_to_int(state.preferences.remember_tabs),
+                pull_strategy_to_str(state.preferences.pull_strategy),
+                bool_to_int(state.preferences.auto_stash),
+                bool_to_int(state.preferences.confirm_discard),
+                date_format_to_str(state.preferences.date_format),
+                state.preferences.diff_tab_width as i64,
+                state.preferences.left_sidebar_width as i64,
+                state.preferences.right_sidebar_width as i64,
             ],
         )?;
 
@@ -452,8 +559,69 @@ impl ConfigDatabase {
     }
 }
 
+fn is_corrupt(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        matches!(
+            cause
+                .downcast_ref::<rusqlite::Error>()
+                .and_then(rusqlite::Error::sqlite_error_code),
+            Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt)
+        )
+    })
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut path = path.as_os_str().to_owned();
+    path.push(suffix);
+    PathBuf::from(path)
+}
+
+/// The database can hold provider tokens. SQLite gives its companion files the
+/// same permissions.
+fn restrict_to_owner(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 fn bool_to_int(value: bool) -> i64 {
     if value { 1 } else { 0 }
+}
+
+fn pull_strategy_to_str(value: PullStrategy) -> &'static str {
+    match value {
+        PullStrategy::Merge => "merge",
+        PullStrategy::Rebase => "rebase",
+        PullStrategy::FfOnly => "ff-only",
+    }
+}
+
+// Unknown values fall back to the default rather than failing the whole load.
+fn parse_pull_strategy(value: &str) -> PullStrategy {
+    match value {
+        "rebase" => PullStrategy::Rebase,
+        "ff-only" => PullStrategy::FfOnly,
+        _ => PullStrategy::Merge,
+    }
+}
+
+fn date_format_to_str(value: DateFormat) -> &'static str {
+    match value {
+        DateFormat::Relative => "relative",
+        DateFormat::Absolute => "absolute",
+    }
+}
+
+fn parse_date_format(value: &str) -> DateFormat {
+    match value {
+        "absolute" => DateFormat::Absolute,
+        _ => DateFormat::Relative,
+    }
 }
 
 fn format_git_host(host: GitHost) -> &'static str {
@@ -501,5 +669,105 @@ fn parse_integration_provider(value: &str) -> IntegrationProvider {
         "JiraDataCenter" => IntegrationProvider::JiraDataCenter,
         "Trello" => IntegrationProvider::Trello,
         _ => IntegrationProvider::GitHub,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    fn sample_state() -> PersistedState {
+        let mut profile = Profile::new("profile-1".to_owned(), "Work".to_owned());
+        profile.host = GitHost::SelfHostedGitLab;
+        profile.tabs.push(RepoTab {
+            id: "tab-2".to_owned(),
+            name: "repo".to_owned(),
+            path: "/repo".to_owned(),
+        });
+        profile.active_tab_id = Some("tab-2".to_owned());
+        PersistedState {
+            next_id: 3,
+            active_profile_id: Some("profile-1".to_owned()),
+            profiles: vec![profile],
+            recent_repos: vec![RecentRepo {
+                name: "repo".to_owned(),
+                path: "/repo".to_owned(),
+            }],
+            preferences: AppPreferences {
+                pull_strategy: PullStrategy::Rebase,
+                date_format: DateFormat::Absolute,
+                ..AppPreferences::default()
+            },
+        }
+    }
+
+    #[test]
+    fn state_survives_a_round_trip() {
+        let root = TempDir::new("storage");
+        let database = ConfigDatabase::new(root.path());
+        assert!(database.load().unwrap().state.profiles.is_empty());
+
+        let state = sample_state();
+        database.save(&state).unwrap();
+        let loaded = ConfigDatabase::new(root.path()).load().unwrap();
+        assert!(loaded.notice.is_none());
+        assert_eq!(
+            serde_json::to_value(loaded.state).unwrap(),
+            serde_json::to_value(state).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_damaged_database_is_kept_and_reported() {
+        let root = TempDir::new("damaged");
+        let garbage = b"this is not a database, but it is somebody's only copy".repeat(40);
+        std::fs::write(root.path().join("state.db"), &garbage).unwrap();
+
+        let loaded = ConfigDatabase::new(root.path()).load().unwrap();
+        assert!(loaded.state.profiles.is_empty());
+        assert!(loaded.notice.is_some());
+        let backup = std::fs::read_dir(root.path())
+            .unwrap()
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().contains(".damaged-"))
+            .expect("the damaged file is kept");
+        assert_eq!(std::fs::read(backup.path()).unwrap(), garbage);
+    }
+
+    #[test]
+    fn databases_from_the_first_release_gain_the_new_preferences() {
+        let root = TempDir::new("migration");
+        let connection = Connection::open(root.path().join("state.db")).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE app_state (id INTEGER PRIMARY KEY CHECK (id = 1), next_id INTEGER NOT NULL, active_profile_id TEXT);
+                 INSERT INTO app_state VALUES (1, 7, NULL);
+                 CREATE TABLE preferences (id INTEGER PRIMARY KEY CHECK (id = 1), auto_fetch_interval_minutes INTEGER NOT NULL,
+                   auto_prune INTEGER NOT NULL, default_branch_name TEXT NOT NULL, graph_commit_limit INTEGER NOT NULL,
+                   lazy_load_graph INTEGER NOT NULL, remember_tabs INTEGER NOT NULL);
+                 INSERT INTO preferences VALUES (1, 5, 0, 'trunk', 500, 1, 1);",
+            )
+            .unwrap();
+        drop(connection);
+
+        let state = ConfigDatabase::new(root.path()).load().unwrap().state;
+        assert_eq!(state.next_id, 7);
+        assert_eq!(state.preferences.default_branch_name, "trunk");
+        assert!(state.preferences.confirm_discard);
+        assert_eq!(state.preferences.pull_strategy, PullStrategy::Merge);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_database_is_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = TempDir::new("permissions");
+        ConfigDatabase::new(root.path()).load().unwrap();
+        let mode = std::fs::metadata(root.path().join("state.db"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

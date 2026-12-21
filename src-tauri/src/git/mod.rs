@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SnapshotOptions {
@@ -12,10 +12,22 @@ pub struct GitIdentity {
     pub ssh_command: String,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ConflictSide {
     Ours,
     Theirs,
+}
+
+/// A Git operation that stopped halfway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepoOperation {
+    Merge,
+    Rebase,
+    CherryPick,
+    Revert,
+    Other,
 }
 
 // Snapshot and history types
@@ -25,6 +37,9 @@ pub struct RepoSnapshot {
     pub upstream: Option<String>,
     pub ahead: usize,
     pub behind: usize,
+    pub merge_in_progress: bool,
+    pub operation: Option<RepoOperation>,
+    pub merge_message: Option<String>,
     pub branches: Vec<BranchInfo>,
     pub remote_branches: Vec<BranchInfo>,
     pub history: Vec<HistoryEntry>,
@@ -78,6 +93,9 @@ pub struct FileChange {
     pub path: String,
     pub status: String,
     pub kind: FileChangeKind,
+    /// Changed lines, when Git can count them: not for binary files.
+    pub additions: Option<usize>,
+    pub deletions: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -109,6 +127,8 @@ pub struct CommitDetails {
 #[derive(Debug, Clone, Serialize)]
 pub struct CommitFileChange {
     pub path: String,
+    /// Where a renamed or copied file came from.
+    pub old_path: Option<String>,
     pub status: String,
     pub additions: usize,
     pub deletions: usize,
@@ -118,6 +138,8 @@ pub struct CommitFileChange {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConflictFile {
     pub path: String,
+    /// Identifies the content the user is resolving, to notice later edits.
+    pub fingerprint: String,
     pub chunks: Vec<ConflictChunk>,
 }
 
@@ -141,5 +163,10 @@ pub enum ConflictChunk {
 pub mod branching;
 pub mod commit;
 pub mod history;
+pub mod operations;
+pub mod remote;
+pub mod runner;
 pub mod staging;
 pub mod utils;
+#[cfg(test)]
+mod tests;

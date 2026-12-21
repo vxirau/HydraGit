@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
 export type ToastType = "success" | "error" | "info";
 
@@ -13,9 +14,11 @@ interface ToastProps {
   onRemove: (id: string) => void;
 }
 
+const icons = { success: CircleCheck, error: CircleAlert, info: Info };
+
 export function ToastContainer({ toasts, onRemove }: ToastProps) {
   return (
-    <div className="toastContainer">
+    <div className="toasts">
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onRemove={onRemove} />
       ))}
@@ -30,54 +33,48 @@ function ToastItem({
   toast: ToastMessage;
   onRemove: (id: string) => void;
 }) {
+  const [held, setHeld] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const leave = useCallback(() => setLeaving(true), []);
+  const Icon = icons[toast.type];
+  const { title, output } = splitOutput(toast.message);
+
+  // Stays put while the pointer is on it, so an error can be read and copied.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      onRemove(toast.id);
-    }, 3000);
+    if (held || leaving) return;
+    const timer = setTimeout(leave, toast.type === "error" ? 12_000 : 3000);
     return () => clearTimeout(timer);
-  }, [toast.id, onRemove]);
+  }, [held, leaving, leave, toast.type]);
+
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => onRemove(toast.id), 140);
+    return () => clearTimeout(timer);
+  }, [leaving, onRemove, toast.id]);
 
   return (
-    <div className={`toast toast--${toast.type}`}>
-      <span className="toastIcon">
-        {toast.type === "success" ? <CheckIcon /> : toast.type === "error" ? <ErrorIcon /> : <InfoIcon />}
-      </span>
-      <span className="toastMessage">{toast.message}</span>
-      <button className="toastClose" onClick={() => onRemove(toast.id)} aria-label="Dismiss">
-        <CloseIcon />
+    <div
+      className={`toast ${toast.type} ${leaving ? "isLeaving" : ""}`}
+      role={toast.type === "error" ? "alert" : "status"}
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+    >
+      <Icon size={15} />
+      <p className="selectable">{title}</p>
+      <button className="iconButton small" type="button" onClick={leave} aria-label="Dismiss" title="Dismiss">
+        <X size={14} />
       </button>
+      {output ? <pre>{output}</pre> : null}
     </div>
   );
 }
 
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M20 6L9 17l-5-5" />
-    </svg>
-  );
-}
-
-function ErrorIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 8v5M12 16h.01M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" />
-    </svg>
-  );
-}
-
-function InfoIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 16v-4M12 8h.01M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M18 6L6 18M6 6l12 12" />
-    </svg>
-  );
+/** "Push failed: <several lines from Git>" becomes a title and a block of output. */
+function splitOutput(message: string) {
+  const text = message.trim();
+  if (!text.includes("\n")) return { title: text, output: "" };
+  const label = /^([A-Z][^:\n]*): ([\s\S]+)$/.exec(text);
+  if (label) return { title: label[1], output: label[2] };
+  const end = text.indexOf("\n");
+  return { title: text.slice(0, end), output: text.slice(end + 1) };
 }

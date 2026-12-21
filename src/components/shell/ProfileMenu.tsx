@@ -1,15 +1,8 @@
+import { Check, ChevronDown } from "lucide-react";
 import { useRef } from "react";
-import type { GitHost, Profile } from "../../types";
+import type { Profile } from "../../types";
 import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
 import { ProfileAvatar } from "../shared/ProfileAvatar";
-import { ProviderLogo } from "../shared/ProviderLogo";
-
-const hostLabels: Record<GitHost, string> = {
-  GitHub: "GitHub",
-  GitLab: "GitLab",
-  SelfHostedGitLab: "Self-hosted GitLab",
-  GenericGit: "Generic Git",
-};
 
 interface ProfileMenuProps {
   activeProfile: Profile | null;
@@ -29,95 +22,45 @@ export function ProfileMenu({
   const detailsRef = useRef<HTMLDetailsElement>(null);
   useDismissibleDetails(detailsRef);
 
-  function closeMenu() {
-    if (detailsRef.current) {
-      detailsRef.current.open = false;
-    }
+  function run(action: () => void) {
+    if (detailsRef.current) detailsRef.current.open = false;
+    action();
   }
 
+  // The first-run screen offers to create one.
+  if (!activeProfile) return null;
+
   return (
-    <details ref={detailsRef} className="profileMenu">
-      <summary className="profileMenuTrigger">
-        <ProviderLogo host={activeProfile?.host ?? null} className="profileMenuProvider" />
-        <span className="profileMenuLabel">{activeProfile?.name ?? "Profiles"}</span>
-        <span className="profileMenuChevron">▾</span>
+    <details ref={detailsRef} className="popover alignEnd profileMenu">
+      <summary className="profileButton" title="Switch profile">
+        <ProfileAvatar profile={activeProfile} />
+        <span className="truncate">{activeProfile.name}</span>
+        <ChevronDown size={14} />
       </summary>
-
-      <div className="profileMenuCard">
-        {activeProfile ? (
-          <div className="profileMenuSection">
-            <span className="profileMenuSectionLabel">Current profile</span>
-            <div className="profileMenuCurrent">
-              <ProfileAvatar profile={activeProfile} className="profileMenuCurrentAvatar" />
-              <div className="profileMenuCurrentMeta">
-                <strong>{activeProfile.name}</strong>
-                <span className="profileMenuHost">
-                  <ProviderLogo host={activeProfile.host} className="profileMenuHostLogo" />
-                  {hostLabels[activeProfile.host]}
-                  {activeProfile.host_domain ? ` · ${activeProfile.host_domain}` : ""}
-                </span>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="profileMenuSection">
-          <span className="profileMenuSectionLabel">Profiles</span>
-          <div className="profileMenuOptions">
-            {profiles.map((profile) => (
-              <button
-                key={profile.id}
-                className={`profileMenuOption ${profile.id === activeProfile?.id ? "isActive" : ""}`}
-                type="button"
-                onClick={() => {
-                  onSelectProfile(profile.id);
-                  closeMenu();
-                }}
-              >
-                <ProfileAvatar profile={profile} className="profileMenuOptionAvatar" />
-                <div className="profileMenuOptionMeta">
-                  <strong>{profile.name}</strong>
-                  <span className="profileMenuHost">
-                    <ProviderLogo host={profile.host} className="profileMenuHostLogo" />
-                    {hostLabels[profile.host]}
-                    {profile.host_domain ? ` · ${profile.host_domain}` : ""}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {activeProfile ? (
-          <div className="profileMenuIdentity">
-            <span className="profileMenuSectionLabel">Commit signature</span>
-            <strong>{activeProfile.author_name || "Not set"}</strong>
-            <span>{activeProfile.author_email || "No email configured"}</span>
-          </div>
-        ) : null}
-
-        <div className="profileMenuActions">
+      <div className="menu">
+        {profiles.map((profile) => (
           <button
-            className="profileMenuAction"
+            key={profile.id}
+            className="menuItem"
             type="button"
-            onClick={() => {
-              onManageProfiles();
-              closeMenu();
-            }}
+            onClick={() => run(() => onSelectProfile(profile.id))}
           >
-            Manage Profiles
+            <ProfileAvatar profile={profile} />
+            {/* The email is what tells two profiles apart when committing. */}
+            <span className="menuItemText">
+              <span className="truncate">{profile.name}</span>
+              {profile.author_email ? <small className="truncate">{profile.author_email}</small> : null}
+            </span>
+            {profile.id === activeProfile.id ? <Check size={15} className="menuCheck" /> : null}
           </button>
-          <button
-            className="profileMenuAction"
-            type="button"
-            onClick={() => {
-              onCreateProfile();
-              closeMenu();
-            }}
-          >
-            New Profile
-          </button>
-        </div>
+        ))}
+        <div className="menuSeparator" />
+        <button className="menuItem" type="button" onClick={() => run(onCreateProfile)}>
+          New profile…
+        </button>
+        <button className="menuItem" type="button" onClick={() => run(onManageProfiles)}>
+          Manage profiles…
+        </button>
       </div>
     </details>
   );

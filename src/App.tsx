@@ -1,5 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   startTransition,
   useDeferredValue,
@@ -12,6 +14,11 @@ import {
 import { AppOverlays } from "./components/shell/AppOverlays";
 import { AppTopChrome } from "./components/shell/AppTopChrome";
 import { AppWorkspace } from "./components/shell/AppWorkspace";
+import { LoadingTransition } from "./components/shell/LoadingTransition";
+import { matchLineEndings, serializeConflict } from "./lib/conflict";
+import { reconcileSelection } from "./lib/selection";
+import { createSnapshotLoader } from "./lib/snapshotLoader";
+import { useDialogs } from "./components/shared/Dialogs";
 import type { SelectedWorkingTreeFile } from "./components/git/ChangesSidebar";
 import { SettingsModal } from "./components/settings/SettingsModal";
 import { useEscapeBackNavigation } from "./hooks/useEscapeBackNavigation";
@@ -33,7 +40,9 @@ import type {
   ProfileSshInput,
   RepoSnapshot,
   RepoTab,
+  WorkingTreeOperation,
 } from "./types";
+import { operationName } from "./types";
 
 const defaultProfileForm: ProfileInput = {
   name: "",
@@ -57,11 +66,16 @@ const emptyState: PersistedState = {
     graph_commit_limit: 250,
     lazy_load_graph: true,
     remember_tabs: true,
+    pull_strategy: "merge",
+    auto_stash: false,
+    confirm_discard: true,
+    date_format: "relative",
+    diff_tab_width: 4,
+    left_sidebar_width: 288,
+    right_sidebar_width: 380,
   },
 };
 
-const statusFallback = "HydraGit ready";
-const INITIAL_HISTORY_LIMIT = 120;
 const HISTORY_LIMIT_INCREMENT = 120;
 type CommandActionKey = "refresh" | "fetch" | "pull" | "push" | "stash" | "pop" | "stage";
 
@@ -89,16 +103,25 @@ function isDetachedHead(snapshot?: RepoSnapshot) {
   );
 }
 
+function isSnapshotEqual(a: RepoSnapshot | undefined, b: RepoSnapshot) {
+  if (!a) {
+    return false;
+  }
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function App() {
   const [state, setState] = useState<PersistedState>(emptyState);
+  const [stateReady, setStateReady] = useState(false);
   const [repoSnapshots, setRepoSnapshots] = useState<Record<string, RepoSnapshot>>({});
+  const repoSnapshotsRef = useRef(repoSnapshots);
+  repoSnapshotsRef.current = repoSnapshots;
   const [snapshotErrors, setSnapshotErrors] = useState<Record<string, string | null>>({});
   const [historyLimitByTab, setHistoryLimitByTab] = useState<Record<string, number>>({});
   const [loadingMoreHistoryTabId, setLoadingMoreHistoryTabId] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState<Record<string, string>>({});
   const [commitDescription, setCommitDescription] = useState<Record<string, string>>({});
   const [commitSearch, setCommitSearch] = useState("");
-  const [status, setStatus] = useState(statusFallback);
   const [loadingSnapshot, setLoadingSnapshot] = useState<string | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showCloneModal, setShowCloneModal] = useState(false);
@@ -115,6 +138,7 @@ function App() {
   const [loadingConflictPath, setLoadingConflictPath] = useState<string | null>(null);
   const [showNewTabHub, setShowNewTabHub] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<"general" | "profiles">("general");
   const [importSources, setImportSources] = useState<ImportSourceInfo[]>([]);
   const [importPreviews, setImportPreviews] = useState<Record<string, ImportPreview>>({});
   const [importPreviewErrors, setImportPreviewErrors] = useState<Record<string, string | null>>({});
@@ -126,22 +150,56 @@ function App() {
   const [savingIntegrations, setSavingIntegrations] = useState(false);
   const [resettingData, setResettingData] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [showAboutModal, setShowAboutModal] = useState(false);
   const [selectedHistoryCommit, setSelectedHistoryCommit] = useState<Record<string, string | null>>({});
   const [selectedWorkingTreeFile, setSelectedWorkingTreeFile] = useState<Record<string, SelectedWorkingTreeFile | null>>({});
   const [commitDetails, setCommitDetails] = useState<Record<string, CommitDetails>>({});
   const [loadingCommitHash, setLoadingCommitHash] = useState<string | null>(null);
   const [repoLoadingOverlay, setRepoLoadingOverlay] = useState<RepoLoadingOverlayState | null>(null);
   const [activeCommandAction, setActiveCommandAction] = useState<CommandActionKey | null>(null);
+  const [workingTreeOperation, setWorkingTreeOperation] = useState<WorkingTreeOperation | null>(null);
   const repoLoadingTimeoutRef = useRef<number | null>(null);
-  const snapshotLoadsInFlightRef = useRef<Set<string>>(new Set());
+  const snapshotLoaderRef = useRef(createSnapshotLoader((request) =>
+    invoke<RepoSnapshot>("load_repo_snapshot", { ...request })));
+  const snapshotRevisionRef = useRef(new Map<string, number>());
+  const foregroundReadsRef = useRef(new Map<string, number>());
+  const [startupFinished, setStartupFinished] = useState(false);
+  const [lastRefreshed, setLastRefreshed] = useState<Record<string, number>>({});
+  const lastRefreshAtRef = useRef(new Map<string, number>());
+  const repoLoadingOwnerRef = useRef(0);
+  const workingTreeOperationInFlightRef = useRef(false);
+  const repoMutationsInFlightRef = useRef(new Set<string>());
+  const [busyRepoTabs, setBusyRepoTabs] = useState<Set<string>>(new Set());
+  const commandActionInFlightRef = useRef(false);
   const { toasts, removeToast, toast } = useToast();
+  const { confirm, prompt } = useDialogs();
+  const initialHistoryLimit = state.preferences.graph_commit_limit;
+  const autoFetchedAtRef = useRef(new Map<string, number>());
+
+  function reportError(message: string) {
+    toast.error(message);
+  }
+
+  function historyLimit(tabId: string) {
+    return historyLimitByTab[tabId] ?? initialHistoryLimit;
+  }
 
   const deferredCommitSearch = useDeferredValue(commitSearch.trim().toLowerCase());
 
   useEffect(() => {
     void loadState();
+    void invoke<string | null>("take_startup_notice").then((notice) => {
+      if (notice) reportError(notice);
+    });
   }, []);
+
+  // Diff tab width is pure presentation, so it rides a CSS variable instead of
+  // being threaded through every diff view.
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--diff-tab-width",
+      String(state.preferences.diff_tab_width),
+    );
+  }, [state.preferences.diff_tab_width]);
 
   useEffect(() => {
     if (showSettingsModal && importSources.length === 0) {
@@ -161,8 +219,17 @@ function App() {
 
   const activeSnapshot = activeTab ? repoSnapshots[activeTab.id] : undefined;
   const isNewTabActive = showNewTabHub || activeTab == null;
+  const workspaceReady = stateReady && (!activeTab || !!activeSnapshot || !!snapshotErrors[activeTab.id]);
+  const startupPending = !startupFinished && !workspaceReady;
+  useEffect(() => {
+    if (workspaceReady) setStartupFinished(true);
+  }, [workspaceReady]);
+  const startupContent = useMemo(() => startupPending ? {
+    title: "Opening your workspace",
+    detail: activeTab ? `Loading ${activeTab.name}` : "Restoring your profiles and repositories",
+  } : null, [startupPending, activeTab?.name]);
   const detachedHead = isDetachedHead(activeSnapshot);
-  const activeHistoryLimit = activeTab ? historyLimitByTab[activeTab.id] ?? INITIAL_HISTORY_LIMIT : INITIAL_HISTORY_LIMIT;
+  const activeHistoryLimit = activeTab ? historyLimit(activeTab.id) : initialHistoryLimit;
   const canLoadMoreHistory =
     !deferredCommitSearch &&
     !!activeTab &&
@@ -189,29 +256,9 @@ function App() {
   const selectedCommitDetails =
     selectedCommitHash != null ? commitDetails[selectedCommitHash] : undefined;
 
-  const resolvedConflictContent = useMemo(() => {
-    if (!activeConflict) {
-      return "";
-    }
-
-    return activeConflict.chunks
-      .map((chunk) => {
-        if (chunk.kind === "context") {
-          return chunk.text;
-        }
-        return chunk.result;
-      })
-      .join("");
-  }, [activeConflict]);
-
   const handleEscapeBack = useCallback(() => {
     if (activeConflict) {
       setActiveConflict(null);
-      return;
-    }
-
-    if (showAboutModal) {
-      setShowAboutModal(false);
       return;
     }
 
@@ -242,6 +289,11 @@ function App() {
       return;
     }
 
+    if (activeTab && selectedWorkingTreeFile[activeTab.id] && !showNewTabHub) {
+      setSelectedWorkingTreeFile((current) => ({ ...current, [activeTab.id]: null }));
+      return;
+    }
+
     if (showNewTabHub && activeTab) {
       setShowNewTabHub(false);
     }
@@ -249,7 +301,7 @@ function App() {
     activeConflict,
     activeTab,
     selectedHistoryCommit,
-    showAboutModal,
+    selectedWorkingTreeFile,
     showCloneModal,
     showCreateModal,
     showNewTabHub,
@@ -259,6 +311,23 @@ function App() {
 
   useEscapeBackNavigation(handleEscapeBack);
 
+  useEffect(() => {
+    const handleRefreshShortcut = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "r" || (!event.metaKey && !event.ctrlKey) || event.altKey) return;
+      // Refresh the repository without reloading the webview or losing drafts.
+      event.preventDefault();
+      if (!activeTab || !activeProfile || isNewTabActive || showSettingsModal ||
+          showCloneModal || showCreateModal || showProfileModal || activeConflict ||
+          repoMutationsInFlightRef.current.has(activeTab.id)) return;
+      void runCommandAction("refresh", async () => {
+        await refreshSnapshot(activeProfile, activeTab, { preserveSelection: true });
+      });
+    };
+    window.addEventListener("keydown", handleRefreshShortcut);
+    return () => window.removeEventListener("keydown", handleRefreshShortcut);
+  }, [activeTab, activeProfile, activeHistoryLimit, isNewTabActive, showSettingsModal,
+    showCloneModal, showCreateModal, showProfileModal, activeConflict]);
+
   async function loadImportSources() {
     try {
       const sources = await invoke<ImportSourceInfo[]>("list_import_sources");
@@ -266,7 +335,7 @@ function App() {
         setImportSources(sources);
       });
     } catch (error) {
-      setStatus(renderError("Unable to load import sources", error));
+      reportError(renderError("Unable to load import sources", error));
     }
   }
 
@@ -276,9 +345,11 @@ function App() {
       startTransition(() => {
         setState(nextState);
         setShowNewTabHub(shouldOpenNewTabHub(nextState, nextState.active_profile_id));
+        setStateReady(true);
       });
     } catch (error) {
-      setStatus(renderError("Unable to load app state", error));
+      setStateReady(true);
+      reportError(renderError("Unable to load app state", error));
     }
   }
 
@@ -287,7 +358,7 @@ function App() {
       return;
     }
     await refreshSnapshot(profile, tab, {
-      overlayTitle: "Opening repo",
+      overlayTitle: "Opening repository",
       overlayDetail:
         "Large repositories may take longer to open the first time. HydraGit is loading history, branches, and working tree state.",
       silent: true,
@@ -303,17 +374,23 @@ function App() {
       return undefined;
     }
 
+    let focusTimer: number | undefined;
     const refreshActiveSnapshot = () => {
+      if (document.visibilityState === "hidden" || repoMutationsInFlightRef.current.has(activeTab.id)) return;
+      if (Date.now() - (lastRefreshAtRef.current.get(activeTab.id) ?? 0) < 3000) return;
       void refreshSnapshot(activeProfile, activeTab, {
         silent: true,
         background: true,
         preserveSelection: true,
       });
     };
-    const handleFocus = () => refreshActiveSnapshot();
+    const handleFocus = () => {
+      window.clearTimeout(focusTimer);
+      focusTimer = window.setTimeout(refreshActiveSnapshot, 200);
+    };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        refreshActiveSnapshot();
+        handleFocus();
       }
     };
     const interval = window.setInterval(refreshActiveSnapshot, 30_000);
@@ -322,12 +399,14 @@ function App() {
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.clearInterval(interval);
+      window.clearTimeout(focusTimer);
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [activeTab, activeProfile, isNewTabActive, activeHistoryLimit]);
 
   function beginRepoLoadingOverlay(overlay: RepoLoadingOverlayState) {
+    const owner = ++repoLoadingOwnerRef.current;
     if (repoLoadingTimeoutRef.current != null) {
       window.clearTimeout(repoLoadingTimeoutRef.current);
     }
@@ -336,9 +415,11 @@ function App() {
       setRepoLoadingOverlay(overlay);
       repoLoadingTimeoutRef.current = null;
     }, 180);
+    return owner;
   }
 
-  function endRepoLoadingOverlay() {
+  function endRepoLoadingOverlay(owner: number) {
+    if (owner !== repoLoadingOwnerRef.current) return;
     if (repoLoadingTimeoutRef.current != null) {
       window.clearTimeout(repoLoadingTimeoutRef.current);
       repoLoadingTimeoutRef.current = null;
@@ -358,53 +439,78 @@ function App() {
       preserveSelection?: boolean;
     },
   ) {
-    if (snapshotLoadsInFlightRef.current.has(tab.id)) {
-      return;
-    }
-
-    snapshotLoadsInFlightRef.current.add(tab.id);
+    const revision = snapshotRevisionRef.current.get(tab.id) ?? 0;
+    let loadingOwner: number | undefined;
     try {
       if (options?.overlayTitle && options.overlayDetail) {
-        beginRepoLoadingOverlay({
+        loadingOwner = beginRepoLoadingOverlay({
           title: options.overlayTitle,
           detail: options.overlayDetail,
         });
       }
       if (!options?.background) {
+        foregroundReadsRef.current.set(tab.id, (foregroundReadsRef.current.get(tab.id) ?? 0) + 1);
         setLoadingSnapshot(tab.id);
       }
-      setSnapshotErrors((current) => ({ ...current, [tab.id]: null }));
-      const snapshot = await invoke<RepoSnapshot>("load_repo_snapshot", {
+      setSnapshotErrors((current) => current[tab.id] == null
+        ? current
+        : { ...current, [tab.id]: null });
+      const snapshot = await snapshotLoaderRef.current({
         profileId: profile.id,
         repoPath: tab.path,
-        commitLimit: options?.commitLimit ?? historyLimitByTab[tab.id] ?? INITIAL_HISTORY_LIMIT,
+        commitLimit: options?.commitLimit ?? historyLimit(tab.id),
       });
+      if ((snapshotRevisionRef.current.get(tab.id) ?? 0) !== revision) return null;
+      const changed = !isSnapshotEqual(repoSnapshotsRef.current[tab.id], snapshot);
+      const completedAt = Date.now();
+      lastRefreshAtRef.current.set(tab.id, completedAt);
       startTransition(() => {
-        setRepoSnapshots((current) => ({
-          ...current,
-          [tab.id]: snapshot,
-        }));
-        if (!options?.preserveSelection) {
-          setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
-          setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
+        setLastRefreshed((current) => ({ ...current, [tab.id]: completedAt }));
+        if (changed) {
+          setRepoSnapshots((current) => ({
+            ...current,
+            [tab.id]: snapshot,
+          }));
+          if (!options?.preserveSelection) {
+            setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
+            setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
+          } else {
+            setSelectedWorkingTreeFile((current) => ({
+              ...current,
+              [tab.id]: reconcileSelection(current[tab.id], snapshot),
+            }));
+          }
         }
       });
       if (!options?.silent) {
-        setStatus(`Refreshed ${tab.name}`);
+        const message = changed ? `Refreshed ${tab.name}` : `${tab.name} is up to date`;
+        toast.info(message);
       }
+      return snapshot;
     } catch (error) {
+      if ((snapshotRevisionRef.current.get(tab.id) ?? 0) !== revision) return null;
       const message = renderError(`Failed to refresh ${tab.name}`, error);
       setSnapshotErrors((current) => ({ ...current, [tab.id]: message }));
       if (!options?.silent) {
-        setStatus(message);
+        toast.error(message);
       }
+      return null;
     } finally {
-      snapshotLoadsInFlightRef.current.delete(tab.id);
-      endRepoLoadingOverlay();
+      if (loadingOwner !== undefined) endRepoLoadingOverlay(loadingOwner);
       if (!options?.background) {
-        setLoadingSnapshot((current) => (current === tab.id ? null : current));
+        const remaining = (foregroundReadsRef.current.get(tab.id) ?? 1) - 1;
+        if (remaining > 0) foregroundReadsRef.current.set(tab.id, remaining);
+        else {
+          foregroundReadsRef.current.delete(tab.id);
+          setLoadingSnapshot((current) => (current === tab.id ? null : current));
+        }
       }
     }
+  }
+
+  function invalidateSnapshotRead(profile: Profile, tab: RepoTab) {
+    snapshotRevisionRef.current.set(tab.id, (snapshotRevisionRef.current.get(tab.id) ?? 0) + 1);
+    snapshotLoaderRef.current.invalidate(profile.id, tab.path);
   }
 
   async function selectCommit(entryHash: string) {
@@ -426,7 +532,6 @@ function App() {
     try {
       setLoadingCommitHash(entryHash);
       const details = await invoke<CommitDetails>("load_commit_details", {
-        profileId: profile.id,
         repoPath: tab.path,
         commitHash: entryHash,
       });
@@ -434,29 +539,28 @@ function App() {
         setCommitDetails((current) => ({ ...current, [entryHash]: details }));
       });
     } catch (error) {
-      setStatus(renderError(`Failed to load commit ${entryHash}`, error));
+      reportError(renderError(`Failed to load commit ${entryHash}`, error));
     } finally {
       setLoadingCommitHash((current) => (current === entryHash ? null : current));
     }
   }
 
-  async function mutateState(command: string, payload: Record<string, unknown>, nextStatus: string) {
+  async function mutateState(command: string, payload: Record<string, unknown>) {
     try {
       const nextState = await invoke<PersistedState>(command, payload);
       startTransition(() => {
         setState(nextState);
       });
-      setStatus(nextStatus);
       return nextState;
     } catch (error) {
-      setStatus(renderError("Operation failed", error));
+      reportError(renderError("Operation failed", error));
       return null;
     }
   }
 
   async function createProfile(input: ProfileInput) {
     if (!input.name.trim()) {
-      setStatus("Profile name is required");
+      reportError("Profile name is required");
       return;
     }
     try {
@@ -477,7 +581,7 @@ function App() {
   }
 
   async function selectProfile(profileId: string) {
-    const nextState = await mutateState("select_profile", { profileId }, "Switched profile");
+    const nextState = await mutateState("select_profile", { profileId });
     if (nextState) {
       const nextProfile = nextState.profiles.find((profile) => profile.id === profileId) ?? null;
       const nextTab =
@@ -491,7 +595,7 @@ function App() {
 
   async function updateProfile(profileId: string, input: ProfileInput) {
     if (!input.name.trim()) {
-      setStatus("Profile name is required");
+      reportError("Profile name is required");
       return;
     }
 
@@ -609,7 +713,7 @@ function App() {
   async function openRepository() {
     const profile = activeProfile;
     if (!profile) {
-      setStatus("Create a profile before opening a repository");
+      reportError("Create a profile before opening a repository");
       return;
     }
 
@@ -618,22 +722,22 @@ function App() {
       return;
     }
 
-    await openRepoPath(selected, "Opened repository");
+    await openRepoPath(selected);
   }
 
   async function cloneRepository() {
     const profile = activeProfile;
     if (!profile) {
-      setStatus("Create a profile before cloning a repository");
+      reportError("Create a profile before cloning a repository");
       return;
     }
     if (!cloneUrl.trim() || !cloneParent.trim() || !cloneFolderName.trim()) {
-      setStatus("Clone URL, destination folder, and repo folder name are required");
+      reportError("Clone URL, destination folder, and repo folder name are required");
       return;
     }
 
-    beginRepoLoadingOverlay({
-      title: "Cloning repo",
+    const loadingOwner = beginRepoLoadingOverlay({
+      title: "Cloning repository",
       detail:
         "HydraGit is cloning the repository and preparing the first local snapshot. Larger repositories may take longer.",
     });
@@ -647,7 +751,6 @@ function App() {
           destinationParent: cloneParent.trim(),
           folderName: cloneFolderName.trim(),
         },
-        `Cloned ${cloneFolderName.trim()}`,
       );
 
       if (nextState) {
@@ -661,14 +764,14 @@ function App() {
           nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
         if (nextProfile && nextTab) {
           await refreshSnapshot(nextProfile, nextTab, {
-            overlayTitle: "Opening cloned repo",
+            overlayTitle: "Opening repository",
             overlayDetail:
               "HydraGit is indexing branches, commit history, and the working tree for the new clone.",
           });
         }
       }
     } finally {
-      endRepoLoadingOverlay();
+      endRepoLoadingOverlay(loadingOwner);
     }
   }
 
@@ -688,15 +791,15 @@ function App() {
     setCreateParent(selected);
   }
 
-  async function openRepoPath(repoPath: string, successLabel: string) {
+  async function openRepoPath(repoPath: string) {
     const profile = activeProfile;
     if (!profile) {
-      setStatus("Create a profile before opening a repository");
+      reportError("Create a profile before opening a repository");
       return;
     }
 
-    beginRepoLoadingOverlay({
-      title: "Opening repo",
+    const loadingOwner = beginRepoLoadingOverlay({
+      title: "Opening repository",
       detail:
         "Large repositories may take longer to open the first time. We’ll load commit history, branches, and working tree state next.",
     });
@@ -705,7 +808,6 @@ function App() {
       const nextState = await mutateState(
         "open_repo",
         { profileId: profile.id, repoPath },
-        successLabel,
       );
 
       if (nextState) {
@@ -715,14 +817,14 @@ function App() {
           nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
         if (nextProfile && nextTab) {
           await refreshSnapshot(nextProfile, nextTab, {
-            overlayTitle: "Opening repo",
+            overlayTitle: "Opening repository",
             overlayDetail:
               "Large repositories may take longer to open the first time. We’ll optimize the view so future opens are faster.",
           });
         }
       }
     } finally {
-      endRepoLoadingOverlay();
+      endRepoLoadingOverlay(loadingOwner);
     }
   }
 
@@ -734,13 +836,11 @@ function App() {
         setImportPreviews((current) => ({ ...current, [sourceKey]: preview }));
         setImportPreviewErrors((current) => ({ ...current, [sourceKey]: null }));
       });
-      setStatus(`Prepared ${preview.source_label} import preview with ${preview.profiles.length} profiles`);
     } catch (error) {
       const message = renderError(`Import preview failed for ${sourceKey}`, error);
       startTransition(() => {
         setImportPreviewErrors((current) => ({ ...current, [sourceKey]: message }));
       });
-      setStatus(message);
     } finally {
       setLoadingImportSourceKey((current) => (current === sourceKey ? null : current));
     }
@@ -788,7 +888,7 @@ function App() {
       startTransition(() => {
         setState(nextState);
       });
-      toast.success("Preferences saved");
+      // Settings apply at once, so a toast for each success would be noise.
     } catch (error) {
       toast.error(renderError("Failed to update preferences", error));
     } finally {
@@ -826,19 +926,21 @@ function App() {
       return;
     }
 
-    const nextLimit = (historyLimitByTab[tab.id] ?? INITIAL_HISTORY_LIMIT) + HISTORY_LIMIT_INCREMENT;
+    const nextLimit = historyLimit(tab.id) + HISTORY_LIMIT_INCREMENT;
     try {
       setLoadingMoreHistoryTabId(tab.id);
       setHistoryLimitByTab((current) => ({ ...current, [tab.id]: nextLimit }));
-      await refreshSnapshot(profile, tab, {
+      const snapshot = await refreshSnapshot(profile, tab, {
         commitLimit: nextLimit,
         silent: true,
+        preserveSelection: true,
       });
-    } catch {
-      setHistoryLimitByTab((current) => ({
-        ...current,
-        [tab.id]: Math.max(INITIAL_HISTORY_LIMIT, nextLimit - HISTORY_LIMIT_INCREMENT),
-      }));
+      if (!snapshot) {
+        setHistoryLimitByTab((current) => ({
+          ...current,
+          [tab.id]: Math.max(initialHistoryLimit, nextLimit - HISTORY_LIMIT_INCREMENT),
+        }));
+      }
     } finally {
       setLoadingMoreHistoryTabId((current) => (current === tab.id ? null : current));
     }
@@ -847,16 +949,16 @@ function App() {
   async function createRepository() {
     const profile = activeProfile;
     if (!profile) {
-      setStatus("Create a profile before creating a repository");
+      reportError("Create a profile before creating a repository");
       return;
     }
     if (!createParent.trim() || !createFolderName.trim()) {
-      setStatus("Choose a destination folder and repository name");
+      reportError("Choose a destination folder and repository name");
       return;
     }
 
-    beginRepoLoadingOverlay({
-      title: "Creating repo",
+    const loadingOwner = beginRepoLoadingOverlay({
+      title: "Creating repository",
       detail:
         "HydraGit is initializing the repository and preparing the first snapshot view.",
     });
@@ -869,7 +971,6 @@ function App() {
           destinationParent: createParent.trim(),
           folderName: createFolderName.trim(),
         },
-        `Created ${createFolderName.trim()}`,
       );
 
       if (nextState) {
@@ -882,14 +983,14 @@ function App() {
           nextProfile?.tabs.find((tab) => tab.id === nextProfile.active_tab_id) ?? null;
         if (nextProfile && nextTab) {
           await refreshSnapshot(nextProfile, nextTab, {
-            overlayTitle: "Opening repo",
+            overlayTitle: "Opening repository",
             overlayDetail:
               "HydraGit is loading the initial branch, history, and working tree for the new repository.",
           });
         }
       }
     } finally {
-      endRepoLoadingOverlay();
+      endRepoLoadingOverlay(loadingOwner);
     }
   }
 
@@ -898,12 +999,15 @@ function App() {
     if (!profile) {
       return;
     }
-    const nextState = await mutateState("select_tab", { profileId: profile.id, tabId }, "Switched repository");
+    const nextState = await mutateState("select_tab", { profileId: profile.id, tabId });
     const nextProfile = nextState?.profiles.find((item) => item.id === profile.id) ?? null;
     const nextTab = nextProfile?.tabs.find((tab) => tab.id === tabId) ?? null;
     if (nextProfile && nextTab) {
       setShowNewTabHub(false);
-      void ensureSnapshot(nextTab, nextProfile);
+      // A cached snapshot shows at once, but the repository may have changed since.
+      if (repoSnapshots[nextTab.id]) {
+        void refreshSnapshot(nextProfile, nextTab, { silent: true, background: true, preserveSelection: true });
+      }
     }
   }
 
@@ -919,7 +1023,7 @@ function App() {
         return next;
       });
     });
-    const nextState = await mutateState("close_tab", { profileId: profile.id, tabId }, "Closed repository tab");
+    const nextState = await mutateState("close_tab", { profileId: profile.id, tabId });
     const nextProfile = nextState?.profiles.find((item) => item.id === profile.id) ?? null;
     if (!nextProfile?.active_tab_id) {
       setShowNewTabHub(true);
@@ -935,7 +1039,6 @@ function App() {
     await mutateState(
       "reorder_tab",
       { profileId: profile.id, draggedTabId, targetTabId, placeAfter },
-      "Reordered tabs",
     );
   }
 
@@ -943,6 +1046,8 @@ function App() {
     command: string,
     payload: Record<string, unknown>,
     successLabel: string,
+    /** Return true when the error was dealt with and needs no toast. */
+    onError?: (message: string) => boolean,
   ) {
     const profile = activeProfile;
     const tab = activeTab;
@@ -950,10 +1055,18 @@ function App() {
       return false;
     }
 
+    if (repoMutationsInFlightRef.current.has(tab.id)) {
+      return false;
+    }
+    invalidateSnapshotRead(profile, tab);
+    repoMutationsInFlightRef.current.add(tab.id);
+    setBusyRepoTabs(new Set(repoMutationsInFlightRef.current));
+
     try {
       const snapshot = await invoke<RepoSnapshot>(command, {
         profileId: profile.id,
         repoPath: tab.path,
+        commitLimit: historyLimit(tab.id),
         ...payload,
       });
       startTransition(() => {
@@ -961,55 +1074,70 @@ function App() {
           ...current,
           [tab.id]: snapshot,
         }));
+        const needsAttention = snapshot.conflicted.length > 0 || snapshot.operation != null;
+        if (needsAttention) {
+          setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
+        }
+        setSelectedWorkingTreeFile((current) => ({
+          ...current,
+          [tab.id]: needsAttention ? null : reconcileSelection(current[tab.id], snapshot),
+        }));
       });
-      toast.success(successLabel);
+      if (snapshot.conflicted.length > 0) {
+        toast.info("Changes applied with conflicts. Resolve the highlighted files to continue.");
+      } else {
+        toast.success(successLabel);
+      }
       return true;
     } catch (error) {
-      toast.error(renderError("Git operation failed", error));
+      // Git may fetch, create a merge, or apply part of a stash before exiting
+      // unsuccessfully. Reload that state so conflicts are immediately visible.
+      await refreshSnapshot(profile, tab, { silent: true, background: true });
+      const message = errorMessage(error);
+      if (!onError?.(message)) reportError(message);
       return false;
+    } finally {
+      repoMutationsInFlightRef.current.delete(tab.id);
+      setBusyRepoTabs(new Set(repoMutationsInFlightRef.current));
     }
   }
 
-  async function runRepoBatchMutation(
-    command: string,
-    filePaths: string[],
-    successLabel: string,
-  ) {
-    const profile = activeProfile;
-    const tab = activeTab;
-    if (!profile || !tab) {
-      return;
-    }
-
-    const uniquePaths = Array.from(
-      new Set(filePaths.map((path) => path.trim()).filter(Boolean)),
-    );
-    if (uniquePaths.length === 0) {
-      return;
-    }
-
+  /** Fetches without blocking the UI. Being offline is normal, so failures stay quiet. */
+  async function fetchInBackground(profile: Profile, tab: RepoTab) {
+    if (repoMutationsInFlightRef.current.has(tab.id)) return;
+    const revision = snapshotRevisionRef.current.get(tab.id) ?? 0;
     try {
-      let snapshot: RepoSnapshot | null = null;
-      for (const filePath of uniquePaths) {
-        snapshot = await invoke<RepoSnapshot>(command, {
-          profileId: profile.id,
-          repoPath: tab.path,
-          filePath,
-        });
-      }
-      if (snapshot) {
-        startTransition(() => {
-          setRepoSnapshots((current) => ({
-            ...current,
-            [tab.id]: snapshot,
-          }));
-          setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
-          setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
-        });
-      }
-      toast.success(successLabel);
-    } catch (error) {
-      toast.error(renderError("Git operation failed", error));
+      const snapshot = await invoke<RepoSnapshot>("fetch_repo", {
+        profileId: profile.id,
+        repoPath: tab.path,
+        commitLimit: historyLimit(tab.id),
+      });
+      // Anything the user did meanwhile is newer than this result.
+      if ((snapshotRevisionRef.current.get(tab.id) ?? 0) !== revision) return;
+      startTransition(() => {
+        setRepoSnapshots((current) =>
+          isSnapshotEqual(current[tab.id], snapshot) ? current : { ...current, [tab.id]: snapshot });
+      });
+    } catch {
+      // The next tick tries again, and a manual fetch shows the reason.
+    }
+  }
+
+  async function runWorkingTreeOperation(
+    operation: WorkingTreeOperation,
+    task: () => Promise<unknown>,
+  ) {
+    if (workingTreeOperationInFlightRef.current) {
+      return;
+    }
+
+    workingTreeOperationInFlightRef.current = true;
+    setWorkingTreeOperation(operation);
+    try {
+      await task();
+    } finally {
+      workingTreeOperationInFlightRef.current = false;
+      setWorkingTreeOperation(null);
     }
   }
 
@@ -1019,13 +1147,15 @@ function App() {
       return;
     }
     if (detachedHead) {
-      setStatus("Commit is disabled while HEAD is detached. Checkout or create a branch first.");
       return;
     }
-    const summary = (commitMessage[tab.id] ?? "").trim();
+    const summary = (commitMessage[tab.id] ?? "").trim() ||
+      (activeSnapshot?.merge_in_progress
+        ? activeSnapshot.merge_message?.split("\n")[0] || "Merge incoming changes"
+        : "");
     const description = (commitDescription[tab.id] ?? "").trim();
     if (!summary) {
-      setStatus("Commit summary is required");
+      reportError("Commit summary is required");
       return;
     }
     const committed = await runRepoMutation(
@@ -1041,6 +1171,38 @@ function App() {
     }
   }
 
+  async function undoLastCommit() {
+    const tab = activeTab;
+    if (!tab || detachedHead) {
+      return;
+    }
+
+    const branchName = activeSnapshot?.head_branch || "the current branch";
+    const published = activeSnapshot?.upstream != null && activeSnapshot.ahead === 0;
+    const confirmed = await confirm({
+      title: `Undo the last commit on ${branchName}?`,
+      message: published
+        ? "Its changes stay staged. This commit is already on the remote, so your branch will fall behind it."
+        : "Its changes stay staged.",
+      confirmLabel: "Undo commit",
+    });
+    if (!confirmed) {
+      return;
+    }
+
+    const undone = await runRepoMutation(
+      "undo_last_commit",
+      {},
+      "Undid the last commit and kept its changes",
+    );
+    if (undone) {
+      startTransition(() => {
+        setSelectedHistoryCommit((current) => ({ ...current, [tab.id]: null }));
+        setSelectedWorkingTreeFile((current) => ({ ...current, [tab.id]: null }));
+      });
+    }
+  }
+
   async function createBranch(branchNameInput: string, startPoint?: string) {
     const tab = activeTab;
     if (!tab) {
@@ -1048,7 +1210,7 @@ function App() {
     }
     const branchName = branchNameInput.trim();
     if (!branchName) {
-      setStatus("Branch name is required");
+      reportError("Branch name is required");
       return;
     }
     await runRepoMutation(
@@ -1058,36 +1220,82 @@ function App() {
     );
   }
 
-  async function checkoutCommit(commitHash: string) {
+  async function deleteBranch(branchName: string) {
+    const confirmed = await confirm({
+      title: `Delete ${branchName}?`,
+      message: "Only the local branch is deleted.",
+      confirmLabel: "Delete branch",
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    let unmerged = false;
     await runRepoMutation(
-      "checkout_commit",
-      { commitHash },
-      `Checked out ${commitHash} in detached HEAD. Create a branch here before committing.`,
+      "delete_branch",
+      { branchName, force: false },
+      `Deleted ${branchName}`,
+      (message) => (unmerged = message.includes("not fully merged")),
     );
+    if (!unmerged) return;
+
+    const forced = await confirm({
+      title: `${branchName} has unmerged commits`,
+      message: "Deleting it can make those commits unreachable.",
+      confirmLabel: "Delete anyway",
+      destructive: true,
+    });
+    if (forced) {
+      await runRepoMutation("delete_branch", { branchName, force: true }, `Deleted ${branchName}`);
+    }
   }
 
-  async function createBranchFromCommit(commitHash: string) {
-    const branchName = window.prompt("New branch name", "");
-    if (!branchName) {
-      return;
+  async function checkoutCommit(commitHash: string) {
+    const confirmed = await confirm({
+      title: `Check out ${commitHash}?`,
+      message: "HEAD will be detached. Create a branch before committing or pushing.",
+      confirmLabel: "Check out",
+    });
+    if (!confirmed) return;
+    await runRepoMutation("checkout_commit", { commitHash }, `Checked out ${commitHash}`);
+  }
+
+  async function promptForBranch(commitHash?: string) {
+    const branchName = await prompt({
+      title: "New branch",
+      label: commitHash ? `Name, starting at ${commitHash.slice(0, 8)}` : "Name",
+      confirmLabel: "Create branch",
+    });
+    if (branchName) await createBranch(branchName, commitHash);
+  }
+
+  async function abortOperation() {
+    const confirmed = await confirm({
+      title: `Abort the ${operationName(activeSnapshot?.operation)}?`,
+      message: "Your branch goes back to where it was, and conflict resolutions made so far are lost.",
+      confirmLabel: "Abort",
+      destructive: true,
+    });
+    if (confirmed) {
+      await runRepoMutation("abort_operation", {}, `Aborted the ${operationName(activeSnapshot?.operation)}`);
     }
-    await createBranch(branchName, commitHash);
   }
 
   async function refreshActiveTab() {
     if (activeProfile && activeTab) {
-      await refreshSnapshot(activeProfile, activeTab);
+      await refreshSnapshot(activeProfile, activeTab, { preserveSelection: true });
     }
   }
 
   async function runCommandAction(action: CommandActionKey, task: () => Promise<void>) {
-    if (activeCommandAction) {
+    if (commandActionInFlightRef.current) {
       return;
     }
+    commandActionInFlightRef.current = true;
     setActiveCommandAction(action);
     try {
       await task();
     } finally {
+      commandActionInFlightRef.current = false;
       setActiveCommandAction((current) => (current === action ? null : current));
     }
   }
@@ -1102,14 +1310,12 @@ function App() {
     try {
       setLoadingConflictPath(filePath);
       const conflict = await invoke<ConflictFile>("load_conflict_file", {
-        profileId: profile.id,
         repoPath: tab.path,
         filePath,
       });
       setActiveConflict(conflict);
-      setStatus(`Opened merge resolver for ${filePath}`);
     } catch (error) {
-      setStatus(renderError(`Failed to load conflict ${filePath}`, error));
+      reportError(renderError(`Failed to load conflict ${filePath}`, error));
     } finally {
       setLoadingConflictPath((current) => (current === filePath ? null : current));
     }
@@ -1143,84 +1349,192 @@ function App() {
   }
 
   function updateConflictResult(index: number, nextValue: string) {
-    setActiveConflict((current) => {
-      if (!current) {
-        return current;
-      }
-
-      return {
-        ...current,
-        chunks: current.chunks.map((chunk, chunkIndex) => {
-          if (chunk.kind !== "conflict" || chunkIndex !== index) {
-            return chunk;
-          }
-
-          return {
-            ...chunk,
-            result: nextValue,
-          };
-        }),
-      };
+    setActiveConflict((current) => current && {
+      ...current,
+      chunks: current.chunks.map((chunk, chunkIndex) =>
+        chunk.kind === "conflict" && chunkIndex === index
+          ? { ...chunk, result: matchLineEndings(nextValue, chunk.ours + chunk.theirs) }
+          : chunk),
     });
   }
 
-  async function saveConflictResolution(stageAfter: boolean) {
-    const profile = activeProfile;
-    const tab = activeTab;
+  async function saveConflictResolution(stageAfter: boolean, unresolved?: ReadonlySet<number>) {
     const conflict = activeConflict;
-    if (!profile || !tab || !conflict) {
+    if (!conflict) {
       return;
     }
-
-    try {
-      const snapshot = await invoke<RepoSnapshot>("save_conflict_resolution", {
-        profileId: profile.id,
-        repoPath: tab.path,
+    const saved = await runRepoMutation(
+      "save_conflict_resolution",
+      {
         filePath: conflict.path,
-        resolvedContent: resolvedConflictContent,
+        resolvedContent: serializeConflict(conflict, unresolved),
+        fingerprint: conflict.fingerprint,
         stageAfter,
-      });
-      startTransition(() => {
-        setRepoSnapshots((current) => ({
-          ...current,
-          [tab.id]: snapshot,
-        }));
-      });
-      setStatus(
-        stageAfter
-          ? `Resolved and staged ${conflict.path}`
-          : `Saved draft resolution for ${conflict.path}`,
-      );
-      if (stageAfter) {
-        setActiveConflict(null);
-      }
-    } catch (error) {
-      setStatus(renderError(`Failed to save conflict ${conflict.path}`, error));
+      },
+      stageAfter ? `Resolved ${conflict.path}` : `Saved draft of ${conflict.path}`,
+    );
+    if (saved) {
+      setActiveConflict(null);
     }
   }
 
   async function resolveConflictSide(filePath: string, side: "ours" | "theirs") {
-    const label =
-      side === "ours"
-        ? `Accepted current branch for ${filePath}`
-        : `Accepted incoming branch for ${filePath}`;
-    await runRepoMutation("resolve_conflict_side", { filePath, side }, label);
+    await runRepoMutation("resolve_conflict_side", { filePath, side }, `Resolved ${filePath}`);
   }
+
+  const overlayOpen = showSettingsModal || showCloneModal || showCreateModal || showProfileModal || activeConflict != null;
+  const repositoryVisible = activeTab != null && !isNewTabActive && !overlayOpen;
+
+  useEffect(() => {
+    void invoke("set_repository_menu_enabled", { enabled: repositoryVisible });
+  }, [repositoryVisible]);
+
+  function runRemoteAction(action: "fetch" | "pull" | "push", label: string) {
+    void runCommandAction(action, async () => {
+      if (detachedHead && action !== "fetch") {
+        reportError(`${action === "pull" ? "Pulling" : "Pushing"} needs a branch. Check one out or create one first.`);
+        return;
+      }
+      await runRepoMutation(`${action}_repo`, {}, label);
+    });
+  }
+
+  function stageAll() {
+    void runCommandAction("stage", () =>
+      runWorkingTreeOperation(
+        { action: "stage", label: "Staging all changes", detail: "Updating the Git index" },
+        () => runRepoMutation("stage_all_changes", {}, "Staged all changes"),
+      ));
+  }
+
+  function stash() {
+    void runCommandAction("stash", async () => {
+      await runRepoMutation("stash_changes", {}, "Stashed working tree");
+    });
+  }
+
+  function refresh() {
+    void runCommandAction("refresh", refreshActiveTab);
+  }
+
+  function runSystemAction(command: string, payload: Record<string, unknown> = {}) {
+    if (!activeTab) return;
+    void invoke(command, { repoPath: activeTab.path, ...payload })
+      .catch((error: unknown) => reportError(errorMessage(error)));
+  }
+
+  function selectAdjacentTab(step: 1 | -1) {
+    const tabs = activeProfile?.tabs ?? [];
+    const index = tabs.findIndex((tab) => tab.id === activeTab?.id);
+    if (tabs.length > 1 && index >= 0) {
+      void selectTab(tabs[(index + step + tabs.length) % tabs.length].id);
+    }
+  }
+
+  function openSettings(section: "general" | "profiles") {
+    if (showSettingsModal) return;
+    setSettingsSection(section);
+    setShowSettingsModal(true);
+  }
+
+  function closeCurrentView() {
+    if (overlayOpen) {
+      // Escape is the one way out that asks about unsaved edits first.
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    } else if (isNewTabActive && activeTab) setShowNewTabHub(false);
+    else if (activeTab) void closeTab(activeTab.id);
+    else void getCurrentWindow().close();
+  }
+
+  // Native menu items arrive as events. The ref keeps the single listener below
+  // pointed at the handlers of the latest render.
+  const applicationActions: Record<string, () => void> = {
+    settings: () => openSettings("general"),
+    "close-tab": closeCurrentView,
+  };
+  const workspaceActions: Record<string, () => void> = {
+    "new-tab": () => setShowNewTabHub(true),
+    "open-repository": () => void openRepository(),
+    "clone-repository": () => openRepositoryForm(setShowCloneModal),
+    "create-repository": () => openRepositoryForm(setShowCreateModal),
+  };
+  const repositoryActions: Record<string, () => void> = {
+    "search-history": () => document.querySelector<HTMLInputElement>(".historySearch")?.focus(),
+    "toggle-sidebar": () => setSidebarCollapsed((collapsed) => !collapsed),
+    refresh,
+    fetch: () => runRemoteAction("fetch", "Fetched remotes"),
+    pull: () => runRemoteAction("pull", "Pulled upstream changes"),
+    push: () => runRemoteAction("push", "Pushed branch"),
+    "new-branch": () => void promptForBranch(),
+    "stage-all": stageAll,
+    stash,
+    reveal: () => runSystemAction("reveal_in_file_manager"),
+    terminal: () => runSystemAction("open_in_terminal"),
+    "open-remote": () => runSystemAction("open_on_remote"),
+    "next-tab": () => selectAdjacentTab(1),
+    "previous-tab": () => selectAdjacentTab(-1),
+  };
+  const menuHandlerRef = useRef<(action: string) => void>(() => undefined);
+  menuHandlerRef.current = (action) => {
+    // A confirmation has to be answered before anything else happens.
+    if (document.querySelector("dialog[open]")) return;
+    const handler = applicationActions[action]
+      ?? (overlayOpen ? undefined : workspaceActions[action])
+      ?? (repositoryVisible ? repositoryActions[action] : undefined);
+    handler?.();
+  };
+
+  function openRepositoryForm(show: (visible: boolean) => void) {
+    if (activeProfile) show(true);
+    else reportError("Create a profile first");
+  }
+
+  const [pendingRepositories, setPendingRepositories] = useState(0);
+  useEffect(() => {
+    const listeners = [
+      listen<string>("menu-action", (event) => menuHandlerRef.current(event.payload)),
+      listen("repositories-pending", () => setPendingRepositories((count) => count + 1)),
+    ];
+    return () => {
+      for (const listener of listeners) void listener.then((unlisten) => unlisten());
+    };
+  }, []);
+
+  // Folders opened from the system wait until there is a profile to open them in.
+  useEffect(() => {
+    if (!stateReady || !activeProfile) return;
+    void invoke<string[]>("take_pending_repositories").then(async (paths) => {
+      for (const path of paths) await openRepoPath(path);
+    });
+  }, [stateReady, activeProfile?.id, pendingRepositories]);
+
+  const fetchInBackgroundRef = useRef(fetchInBackground);
+  fetchInBackgroundRef.current = fetchInBackground;
+  const autoFetchMinutes = state.preferences.auto_fetch_interval_minutes;
+  useEffect(() => {
+    if (autoFetchMinutes === 0 || !activeProfile || !activeTab) return undefined;
+    const fetchedAt = autoFetchedAtRef.current;
+    if (!fetchedAt.has(activeTab.id)) fetchedAt.set(activeTab.id, Date.now());
+    const interval = window.setInterval(() => {
+      if (Date.now() - (fetchedAt.get(activeTab.id) ?? 0) < autoFetchMinutes * 60_000) return;
+      fetchedAt.set(activeTab.id, Date.now());
+      void fetchInBackgroundRef.current(activeProfile, activeTab);
+    }, 15_000);
+    return () => window.clearInterval(interval);
+  }, [autoFetchMinutes, activeProfile, activeTab]);
 
   return (
     <div className="shell">
-      <div className="shellGlow shellGlowLeft" />
-      <div className="shellGlow shellGlowRight" />
       <AppTopChrome
         activeProfile={activeProfile}
         profiles={state.profiles}
         newTabActive={isNewTabActive}
-        onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenSettings={() => openSettings("general")}
         onSelectProfile={(profileId) => {
           void selectProfile(profileId);
         }}
         onOpenCreateProfile={() => setShowProfileModal(true)}
-        onManageProfiles={() => setShowSettingsModal(true)}
+        onManageProfiles={() => openSettings("profiles")}
         onSelectTab={(tabId) => {
           void selectTab(tabId);
         }}
@@ -1234,6 +1548,13 @@ function App() {
       />
 
       <AppWorkspace
+        lastRefreshedAt={activeTab ? lastRefreshed[activeTab.id] : undefined}
+        repositoryBusy={!!activeTab && busyRepoTabs.has(activeTab.id)}
+        onReviewConflicts={() => {
+          if (!activeTab) return;
+          setSelectedHistoryCommit((current) => ({ ...current, [activeTab.id]: null }));
+          setSelectedWorkingTreeFile((current) => ({ ...current, [activeTab.id]: null }));
+        }}
         isNewTabActive={isNewTabActive}
         activeProfile={activeProfile}
         recentRepos={state.recent_repos}
@@ -1242,59 +1563,28 @@ function App() {
         onOpenRepo={() => {
           void openRepository();
         }}
+        onCreateProfile={() => setShowProfileModal(true)}
         onOpenCloneRepo={() => setShowCloneModal(true)}
         onOpenCreateRepo={() => setShowCreateModal(true)}
         onOpenRecentRepo={(repoPath) => {
-          void openRepoPath(repoPath, "Opened recent repository");
+          void openRepoPath(repoPath);
         }}
         activeTab={activeTab}
         activeSnapshot={activeSnapshot}
         snapshotError={activeTab ? snapshotErrors[activeTab.id] ?? null : null}
         commitSearch={commitSearch}
         onCommitSearchChange={setCommitSearch}
-        onRefresh={() => {
-          void runCommandAction("refresh", async () => {
-            await refreshActiveTab();
-          });
-        }}
-        onFetch={() => {
-          void runCommandAction("fetch", async () => {
-            await runRepoMutation("fetch_repo", {}, "Fetched remotes");
-          });
-        }}
-        onPull={() => {
-          void runCommandAction("pull", async () => {
-            if (detachedHead) {
-              setStatus("Pull is disabled while HEAD is detached. Checkout or create a branch first.");
-              return;
-            }
-            await runRepoMutation("pull_repo", {}, "Pulled upstream changes");
-          });
-        }}
-        onPush={() => {
-          void runCommandAction("push", async () => {
-            if (detachedHead) {
-              setStatus("Push is disabled while HEAD is detached. Checkout or create a branch first.");
-              return;
-            }
-            await runRepoMutation("push_repo", {}, "Pushed branch");
-          });
-        }}
-        onStash={() => {
-          void runCommandAction("stash", async () => {
-            await runRepoMutation("stash_changes", {}, "Stashed working tree");
-          });
-        }}
+        onRefresh={refresh}
+        onFetch={() => runRemoteAction("fetch", "Fetched remotes")}
+        onPull={() => runRemoteAction("pull", "Pulled upstream changes")}
+        onPush={() => runRemoteAction("push", "Pushed branch")}
+        onStash={stash}
         onPopStash={() => {
           void runCommandAction("pop", async () => {
             await runRepoMutation("pop_stash", {}, "Applied latest stash");
           });
         }}
-        onStageAll={() => {
-          void runCommandAction("stage", async () => {
-            await runRepoMutation("stage_all_changes", {}, "Staged all changes");
-          });
-        }}
+        onStageAll={stageAll}
         activeCommandAction={activeCommandAction}
         onCheckoutBranch={(branchName) => {
           void runRepoMutation("checkout_branch", { branchName }, `Checked out ${branchName}`);
@@ -1302,6 +1592,23 @@ function App() {
         onCreateBranch={(branchName) => {
           void createBranch(branchName);
         }}
+        onCreateBranchAt={(commitHash) => {
+          void promptForBranch(commitHash);
+        }}
+        onDeleteBranch={(branchName) => {
+          void deleteBranch(branchName);
+        }}
+        onAbortOperation={() => {
+          void abortOperation();
+        }}
+        onContinueOperation={() => {
+          void runRepoMutation(
+            "continue_operation",
+            {},
+            `Continued the ${operationName(activeSnapshot?.operation)}`,
+          );
+        }}
+        onRevealFile={(filePath) => runSystemAction("reveal_in_file_manager", { filePath })}
         onSelectBranchTip={(commitHash) => {
           setCommitSearch("");
           setCommitScrollRequest((current) => current + 1);
@@ -1327,8 +1634,15 @@ function App() {
         onCheckoutCommit={(commitHash) => {
           void checkoutCommit(commitHash);
         }}
-        onCreateBranchFromCommit={(commitHash) => {
-          void createBranchFromCommit(commitHash);
+        onCherryPickCommit={(commitHash) => {
+          void runRepoMutation("cherry_pick_commit", { commitHash }, `Cherry-picked ${commitHash}`);
+        }}
+        onRevertCommit={(commitHash) => {
+          void runRepoMutation("revert_commit", { commitHash }, `Reverted ${commitHash}`);
+        }}
+        onOpenCommitOnRemote={(commitHash) => runSystemAction("open_on_remote", { commitHash })}
+        onUndoLastCommit={() => {
+          void undoLastCommit();
         }}
         selectedCommitDetails={selectedCommitDetails}
         loadingCommitHash={loadingCommitHash}
@@ -1336,6 +1650,7 @@ function App() {
         commitMessage={activeTab ? commitMessage[activeTab.id] ?? "" : ""}
         commitDescription={activeTab ? commitDescription[activeTab.id] ?? "" : ""}
         selectedWorkingTreeFile={activeWorkingTreeFile}
+        workingTreeOperation={workingTreeOperation}
         onCommitMessageChange={(value) => {
           const tab = activeTab;
           if (!tab) {
@@ -1387,48 +1702,53 @@ function App() {
         onOpenConflictResolver={(filePath) => {
           void openConflictResolver(filePath);
         }}
-        onStageFile={(filePath) => {
-          void runRepoMutation("stage_file_change", { filePath }, `Staged ${filePath}`);
-        }}
         onStagePaths={(filePaths) => {
-          void runRepoBatchMutation(
-            "stage_file_change",
-            filePaths,
-            `Staged ${filePaths.length} ${filePaths.length === 1 ? "path" : "paths"}`,
+          const target = describePaths(filePaths);
+          void runWorkingTreeOperation(
+            { action: "stage", label: `Staging ${target}`, detail: "Updating the Git index" },
+            () => runRepoMutation("stage_paths_changes", { filePaths }, `Staged ${target}`),
           );
-        }}
-        onUnstageFile={(filePath) => {
-          void runRepoMutation("unstage_file_change", { filePath }, `Unstaged ${filePath}`);
         }}
         onUnstagePaths={(filePaths) => {
-          void runRepoBatchMutation(
-            "unstage_file_change",
-            filePaths,
-            `Unstaged ${filePaths.length} ${filePaths.length === 1 ? "path" : "paths"}`,
+          const target = describePaths(filePaths);
+          void runWorkingTreeOperation(
+            { action: "unstage", label: `Unstaging ${target}`, detail: "Updating the Git index" },
+            () => runRepoMutation("unstage_paths_changes", { filePaths }, `Unstaged ${target}`),
           );
         }}
-        onDiscardPaths={(filePaths) => {
-          void runRepoBatchMutation(
-            "discard_path_change",
-            filePaths,
-            `Discarded ${filePaths.length} ${filePaths.length === 1 ? "path" : "paths"}`,
+        onDiscardPaths={(filePaths, staged) => {
+          void runRepoMutation(
+            "discard_paths_changes",
+            { filePaths, staged },
+            `Discarded ${describePaths(filePaths)}`,
           );
         }}
         onIgnorePath={(filePath) => {
           void runRepoMutation("ignore_path_change", { filePath }, `Ignored ${filePath}`);
         }}
         isDetachedHead={detachedHead}
+        dateFormat={state.preferences.date_format}
+        confirmDiscard={state.preferences.confirm_discard}
+        leftSidebarWidth={state.preferences.left_sidebar_width}
+        rightSidebarWidth={state.preferences.right_sidebar_width}
+        onSidebarResize={({ left, right }) => {
+          if (
+            left === state.preferences.left_sidebar_width &&
+            right === state.preferences.right_sidebar_width
+          ) {
+            return;
+          }
+          void savePreferences({
+            ...state.preferences,
+            left_sidebar_width: left,
+            right_sidebar_width: right,
+          });
+        }}
       />
-
-      <footer className="statusBar">
-        <span className="statusBarPath" title={activeTab?.path ?? ""}>
-          {activeTab?.path ?? ""}
-        </span>
-        <span className="statusBarMessage">{status}</span>
-      </footer>
 
       {showSettingsModal ? (
         <SettingsModal
+          initialSection={settingsSection}
           preferences={state.preferences}
           profiles={state.profiles}
           activeProfile={activeProfile}
@@ -1486,7 +1806,6 @@ function App() {
         showProfileModal={showProfileModal}
         showCloneModal={showCloneModal}
         showCreateModal={showCreateModal}
-        showAboutModal={showAboutModal}
         profileForm={profileForm}
         cloneUrl={cloneUrl}
         cloneParent={cloneParent}
@@ -1494,16 +1813,17 @@ function App() {
         createParent={createParent}
         createFolderName={createFolderName}
         savingProfiles={savingProfiles}
-        repoLoadingOverlay={repoLoadingOverlay}
+        repoLoadingOverlay={startupPending ? null : repoLoadingOverlay}
         activeConflict={activeConflict}
+        rebasing={activeSnapshot?.operation === "rebase"}
+        savingConflict={!!activeTab && busyRepoTabs.has(activeTab.id)}
         onCloseProfileModal={() => setShowProfileModal(false)}
         onCloseCloneModal={() => setShowCloneModal(false)}
         onCloseCreateModal={() => setShowCreateModal(false)}
-        onCloseAboutModal={() => setShowAboutModal(false)}
         onProfileFormChange={setProfileForm}
         onCloneUrlChange={(nextUrl) => {
           setCloneUrl(nextUrl);
-          if (!cloneFolderName.trim()) {
+          if (!cloneFolderName.trim() || cloneFolderName === suggestRepoName(cloneUrl)) {
             setCloneFolderName(suggestRepoName(nextUrl));
           }
         }}
@@ -1527,8 +1847,8 @@ function App() {
           void createRepository();
         }}
         onCloseConflict={() => setActiveConflict(null)}
-        onSaveConflictDraft={() => {
-          void saveConflictResolution(false);
+        onSaveConflictDraft={(unresolved) => {
+          void saveConflictResolution(false, unresolved);
         }}
         onMarkConflictResolved={() => {
           void saveConflictResolution(true);
@@ -1538,15 +1858,21 @@ function App() {
       />
 
       <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <LoadingTransition content={startupContent} startup />
     </div>
   );
 }
 
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function renderError(label: string, error: unknown) {
-  if (error instanceof Error) {
-    return `${label}: ${error.message}`;
-  }
-  return `${label}: ${String(error)}`;
+  return `${label}: ${errorMessage(error)}`;
+}
+
+function describePaths(paths: string[]) {
+  return paths.length === 1 ? paths[0] : `${paths.length} files`;
 }
 
 function suggestRepoName(url: string) {

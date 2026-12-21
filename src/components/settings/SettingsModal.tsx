@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { ImportSettingsSection } from "../imports/ImportSettingsSection";
+import { X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ImportPage } from "../imports/ImportPage";
 import type {
   AppPreferences,
   ImportPreview,
@@ -11,19 +12,13 @@ import type {
   ProfileInput,
   ProfileSshInput,
 } from "../../types";
-import { GeneralSettingsSection } from "./GeneralSettingsSection";
-import { IntegrationsSettingsSection } from "./IntegrationsSettingsSection";
-import { ProfilesSettingsSection } from "./ProfilesSettingsSection";
-import { SettingsSidebarNav } from "./SettingsSidebarNav";
-import { SshSettingsSection } from "./SshSettingsSection";
-import {
-  createEmptyIntegration,
-  defaultIntegrationBaseUrl,
-  resolveIntegration,
-  type SettingsSection,
-} from "./settingsShared";
+import { useDialogs } from "../shared/Dialogs";
+import { GeneralPage, GitPage, ResetPage } from "./PreferencePages";
+import { ProfilesPage } from "./ProfilesPage";
+import type { LeaveGuard, SettingsSection } from "./settingsShared";
 
 interface SettingsModalProps {
+  initialSection?: SettingsSection;
   preferences: AppPreferences;
   profiles: Profile[];
   activeProfile: Profile | null;
@@ -52,31 +47,20 @@ interface SettingsModalProps {
   onResetAllData: () => void;
 }
 
-const emptyProfileDraft: ProfileInput = {
-  name: "",
-  profile_avatar_path: "",
-  host: "GitHub",
-  host_domain: "",
-  author_name: "",
-  author_email: "",
-  ssh_command: "",
-};
+const sections: [SettingsSection, string][] = [
+  ["general", "General"],
+  ["git", "Git"],
+  ["profiles", "Profiles"],
+  ["import", "Import"],
+  ["reset", "Reset"],
+];
 
-const emptySshDraft: ProfileSshInput = {
-  use_ssh_agent: true,
-  ssh_private_key_path: "",
-  ssh_public_key_path: "",
-  use_git_credential_manager: false,
-};
+const focusable = "button:not(:disabled), input:not(:disabled), select:not(:disabled), summary";
 
 export function SettingsModal({
+  initialSection = "general",
   preferences,
-  profiles,
-  activeProfile,
   savingPreferences,
-  savingProfiles,
-  savingSsh,
-  savingIntegrations,
   resettingData,
   loadingImportSourceKey,
   applyingImports,
@@ -85,180 +69,124 @@ export function SettingsModal({
   importPreviewErrors,
   onClose,
   onSavePreferences,
-  onCreateProfile,
-  onUpdateProfile,
-  onDeleteProfile,
-  onSelectProfile,
-  onSaveProfileSsh,
-  onGenerateProfileSshKey,
-  onUpdateIntegration,
-  onDisconnectIntegration,
   onLoadPreview,
   onApplyImports,
   onResetAllData,
+  ...profileProps
 }: SettingsModalProps) {
-  const [activeSection, setActiveSection] = useState<SettingsSection>("general");
-  const [draftPreferences, setDraftPreferences] = useState<AppPreferences>(preferences);
-  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(
-    activeProfile?.id ?? profiles[0]?.id ?? null,
-  );
-  const [profileDraft, setProfileDraft] = useState<ProfileInput>(emptyProfileDraft);
-  const [sshDraft, setSshDraft] = useState<ProfileSshInput>(emptySshDraft);
-  const [selectedIntegrationProvider, setSelectedIntegrationProvider] =
-    useState<IntegrationProvider>("GitHub");
-  const [integrationDraft, setIntegrationDraft] = useState<IntegrationInput>({
-    provider: "GitHub",
-    base_url: defaultIntegrationBaseUrl("GitHub"),
-    account_label: "",
-    username: "",
-    access_token: "",
-  });
+  const { confirm } = useDialogs();
+  // `visit` remounts the page, so choosing the current section returns to its top level.
+  const [page, setPage] = useState<{ section: SettingsSection; visit: number }>({ section: initialSection, visit: 0 });
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const pressedBackdrop = useRef(false);
+  const dirty = useRef(false);
+
+  const guard = useMemo<LeaveGuard>(() => ({
+    useDirty(next) {
+      useEffect(() => {
+        dirty.current = next;
+        return () => {
+          dirty.current = false;
+        };
+      }, [next]);
+    },
+    async leave(action) {
+      const canLeave = !dirty.current || await confirm({
+        title: "Discard unsaved changes?",
+        confirmLabel: "Discard changes",
+        destructive: true,
+      });
+      if (canLeave) action();
+    },
+  }), [confirm]);
+
+  const requestClose = () => guard.leave(onClose);
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
 
   useEffect(() => {
-    setDraftPreferences(preferences);
-  }, [preferences]);
+    const opener = document.activeElement;
+    sheetRef.current?.focus();
 
-  useEffect(() => {
-    const availableProfileIds = new Set(profiles.map((profile) => profile.id));
-    if (selectedProfileId && availableProfileIds.has(selectedProfileId)) {
-      return;
-    }
-    setSelectedProfileId(activeProfile?.id ?? profiles[0]?.id ?? null);
-  }, [activeProfile?.id, profiles, selectedProfileId]);
+    // Captured on the window, before App's own Escape handler, which would close
+    // the settings without asking about unsaved changes.
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const sheet = sheetRef.current;
+      if (!sheet || document.querySelector("dialog[open]")) return;
 
-  useEffect(() => {
-    const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId) ?? null;
-    if (!selectedProfile) {
-      setProfileDraft(emptyProfileDraft);
-      return;
-    }
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        requestCloseRef.current();
+      } else if (event.key === "Tab") {
+        const stops = [...sheet.querySelectorAll<HTMLElement>(focusable)];
+        const first = stops[0];
+        const last = stops[stops.length - 1];
+        const current = document.activeElement;
+        const outside = !sheet.contains(current);
+        if (event.shiftKey ? outside || current === first || current === sheet : outside || current === last) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, []);
 
-    setProfileDraft({
-      name: selectedProfile.name,
-      profile_avatar_path: selectedProfile.profile_avatar_path,
-      host: selectedProfile.host,
-      host_domain: selectedProfile.host_domain,
-      author_name: selectedProfile.author_name,
-      author_email: selectedProfile.author_email,
-      ssh_command: selectedProfile.ssh_command,
-    });
-  }, [profiles, selectedProfileId]);
-
-  useEffect(() => {
-    if (!activeProfile) {
-      setSshDraft(emptySshDraft);
-      return;
-    }
-
-    setSshDraft({
-      use_ssh_agent: activeProfile.use_ssh_agent,
-      ssh_private_key_path: activeProfile.ssh_private_key_path,
-      ssh_public_key_path: activeProfile.ssh_public_key_path,
-      use_git_credential_manager: activeProfile.use_git_credential_manager,
-    });
-  }, [activeProfile]);
-
-  useEffect(() => {
-    const integration = activeProfile
-      ? resolveIntegration(activeProfile, selectedIntegrationProvider)
-      : createEmptyIntegration(selectedIntegrationProvider);
-
-    setIntegrationDraft({
-      provider: selectedIntegrationProvider,
-      base_url: integration.base_url || defaultIntegrationBaseUrl(selectedIntegrationProvider),
-      account_label: integration.account_label,
-      username: integration.username,
-      access_token: integration.access_token,
-    });
-  }, [activeProfile, selectedIntegrationProvider]);
+  const changePreferences = (patch: Partial<AppPreferences>) => onSavePreferences({ ...preferences, ...patch });
 
   return (
-    <div className="modalBackdrop" onClick={onClose}>
-      <div className="settingsModal" onClick={(event) => event.stopPropagation()}>
-        <SettingsSidebarNav
-          activeSection={activeSection}
-          onSelectSection={setActiveSection}
-        />
+    <div
+      className="modalBackdrop"
+      // Selecting text in a field can end outside the sheet; only a click that
+      // also started on the backdrop closes.
+      onPointerDown={(event) => {
+        pressedBackdrop.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (pressedBackdrop.current && event.target === event.currentTarget) requestClose();
+      }}
+    >
+      <div ref={sheetRef} className="settingsSheet" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
+        <nav className="settingsNav" aria-label="Settings">
+          {sections.map(([section, label]) => (
+            <button
+              key={section}
+              type="button"
+              aria-current={page.section === section ? "page" : undefined}
+              onClick={() => guard.leave(() => setPage({ section, visit: page.visit + 1 }))}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
 
-        <section className="settingsContent">
-          {activeSection === "general" ? (
-            <GeneralSettingsSection
-              draftPreferences={draftPreferences}
-              savingPreferences={savingPreferences}
-              resettingData={resettingData}
-              onClose={onClose}
-              onPreferencesChange={setDraftPreferences}
-              onSavePreferences={onSavePreferences}
-              onResetAllData={onResetAllData}
-            />
-          ) : null}
-
-          {activeSection === "profiles" ? (
-            <ProfilesSettingsSection
-              profiles={profiles}
-              activeProfile={activeProfile}
-              selectedProfileId={selectedProfileId}
-              profileDraft={profileDraft}
-              savingProfiles={savingProfiles}
-              onClose={onClose}
-              onSelectProfileId={setSelectedProfileId}
-              onProfileDraftChange={setProfileDraft}
-              onSetActiveProfile={onSelectProfile}
-              onDeleteProfile={onDeleteProfile}
-              onCreateProfile={onCreateProfile}
-              onUpdateProfile={onUpdateProfile}
-              onStartNewProfile={() => {
-                setSelectedProfileId(null);
-                setProfileDraft(emptyProfileDraft);
-              }}
-              onCancelNewProfile={() => {
-                if (activeProfile) {
-                  setSelectedProfileId(activeProfile.id);
-                }
-                setProfileDraft(emptyProfileDraft);
-              }}
-            />
-          ) : null}
-
-          {activeSection === "ssh" ? (
-            <SshSettingsSection
-              activeProfile={activeProfile}
-              sshDraft={sshDraft}
-              savingSsh={savingSsh}
-              onClose={onClose}
-              onSshDraftChange={setSshDraft}
-              onGenerateProfileSshKey={onGenerateProfileSshKey}
-              onSaveProfileSsh={onSaveProfileSsh}
-            />
-          ) : null}
-
-          {activeSection === "integrations" ? (
-            <IntegrationsSettingsSection
-              activeProfile={activeProfile}
-              selectedIntegrationProvider={selectedIntegrationProvider}
-              integrationDraft={integrationDraft}
-              savingIntegrations={savingIntegrations}
-              onClose={onClose}
-              onSelectIntegrationProvider={setSelectedIntegrationProvider}
-              onIntegrationDraftChange={setIntegrationDraft}
-              onUpdateIntegration={onUpdateIntegration}
-              onDisconnectIntegration={onDisconnectIntegration}
-            />
-          ) : null}
-
-          {activeSection === "import" ? (
-            <ImportSettingsSection
-              importSources={importSources}
+        <section key={page.visit} className="settingsContent" aria-busy={savingPreferences}>
+          {page.section === "general" ? <GeneralPage preferences={preferences} onChange={changePreferences} /> : null}
+          {page.section === "git" ? <GitPage preferences={preferences} onChange={changePreferences} /> : null}
+          {page.section === "profiles" ? <ProfilesPage guard={guard} {...profileProps} /> : null}
+          {page.section === "import" ? (
+            <ImportPage
+              sources={importSources}
               previews={importPreviews}
-              previewErrors={importPreviewErrors}
-              loadingSourceKey={loadingImportSourceKey}
-              applyingImports={applyingImports}
-              onClose={onClose}
+              errors={importPreviewErrors}
+              loadingKey={loadingImportSourceKey}
+              applying={applyingImports}
               onLoadPreview={onLoadPreview}
               onApplyImports={onApplyImports}
             />
           ) : null}
+          {page.section === "reset" ? <ResetPage resetting={resettingData} onReset={onResetAllData} /> : null}
         </section>
+
+        <button className="iconButton settingsClose" type="button" onClick={requestClose}
+          aria-label="Close settings" title="Close settings">
+          <X size={16} />
+        </button>
       </div>
     </div>
   );

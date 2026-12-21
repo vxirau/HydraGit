@@ -1,1020 +1,518 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  MouseEvent as ReactMouseEvent,
+import { Cloud, CloudCheck, GitBranch, GitMerge, Tag } from "lucide-react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
 } from "react";
-import type { BranchInfo, HistoryRef } from "../../types";
-import { buildGraphLayout, type GraphLayoutRow } from "./graph/layout";
+import type { BranchInfo, DateFormat, HistoryEntry } from "../../types";
+import { ActivityStrip } from "./graph/ActivityStrip";
+import { AuthorAvatar } from "./graph/AuthorAvatar";
+import { CommitMenu, type CommitActions } from "./graph/CommitMenu";
+import {
+  branchAt,
+  branchStyle,
+  GraphLines,
+  graphWidth,
+  laneColor,
+  laneX,
+  maxLanesFor,
+  NODE_RADIUS,
+  ROW_HEIGHT,
+} from "./graph/GraphLines";
+import { buildGraphLayout, type GraphRow } from "./graph/layout";
+import { refLabels, type RefLabel } from "./graph/refs";
 
-const lanePalette = [
-  "#65f4ad",
-  "#73d18f",
-  "#d8ff62",
-  "#ffd166",
-  "#ff8d5c",
-  "#b48cff",
-  "#d8ff62",
-  "#ffd166",
-];
+/** Rows kept ready above and below the visible part. */
+const OVERSCAN = 12;
+const LOAD_MORE_ROWS = 12;
+/** The backend never sends more commits than this, so a full list has older ones too. */
+const HISTORY_CAP = 5000;
+const VISIBLE_REFS = 2;
+/** Stands for the uncommitted changes where a commit hash is expected. */
+const UNCOMMITTED = "";
+const NO_BRANCHES: BranchInfo[] = [];
 
-const graphMetrics = {
-  rowHeight: 36,
-  laneStep: 22,
-  nodeSize: 18,
-};
-
-interface CommitGraphProps {
-  history: import("../../types").HistoryEntry[];
+interface CommitListProps {
+  history: HistoryEntry[];
   branches?: BranchInfo[];
   selectedCommitHash: string | null;
   scrollRequest?: number;
-  onSelectCommit: (commitHash: string) => void;
-  onCheckoutCommit: (commitHash: string) => void;
-  onCreateBranchFromCommit: (commitHash: string) => void;
-  onCheckoutBranch?: (branchName: string) => void;
-  onLoadMore?: () => void;
   canLoadMore?: boolean;
   loadingMore?: boolean;
+  dateFormat?: DateFormat;
+  uncommittedCount?: number;
 }
 
-interface ContextMenuState {
-  row: GraphLayoutRow;
-  x: number;
-  y: number;
+interface CommitHandlers extends CommitActions {
+  onSelectCommit: (commitHash: string) => void;
+  onLoadMore?: () => void;
+  onSelectUncommitted?: () => void;
 }
 
-interface GhostBranchLane {
-  id: string;
-  branch_name: string;
-  color: string;
-  lane_slot: number;
-  tip_row: number;
-  tip_lane: number;
-}
-
+/**
+ * The parent makes new handlers on every render. They travel in a ref, so the
+ * list always calls the latest ones without rendering again for them.
+ */
 export function CommitGraph({
-  history,
-  branches = [],
-  selectedCommitHash,
-  scrollRequest = 0,
   onSelectCommit,
   onCheckoutCommit,
   onCreateBranchFromCommit,
+  onCherryPickCommit,
+  onRevertCommit,
+  onOpenCommitOnRemote,
+  onUndoLastCommit,
   onCheckoutBranch,
   onLoadMore,
+  onSelectUncommitted,
+  ...list
+}: CommitListProps & CommitHandlers) {
+  const handlers: CommitHandlers = {
+    onSelectCommit,
+    onCheckoutCommit,
+    onCreateBranchFromCommit,
+    onCherryPickCommit,
+    onRevertCommit,
+    onOpenCommitOnRemote,
+    onUndoLastCommit,
+    onCheckoutBranch,
+    onLoadMore,
+    onSelectUncommitted,
+  };
+  const latest = useRef(handlers);
+  useLayoutEffect(() => {
+    latest.current = handlers;
+  });
+  return <CommitList {...list} handlers={latest} />;
+}
+
+const CommitList = memo(function CommitList({
+  history,
+  branches = NO_BRANCHES,
+  selectedCommitHash,
+  scrollRequest = 0,
   canLoadMore = false,
   loadingMore = false,
-}: CommitGraphProps) {
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const contextMenuRef = useRef<HTMLDivElement | null>(null);
-  const tableRef = useRef<HTMLDivElement | null>(null);
-  const rows = useMemo(() => buildGraphLayout(history, branches), [branches, history]);
-  const ghostBranchLanes = useMemo(
-    () => buildGhostBranchLanes(rows, branches, history),
-    [branches, history, rows],
+  dateFormat = "relative",
+  uncommittedCount = 0,
+  handlers,
+}: CommitListProps & { handlers: RefObject<CommitHandlers> }) {
+  const openEnded = canLoadMore || loadingMore || history.length >= HISTORY_CAP;
+  const layout = useMemo(
+    () => buildGraphLayout(history, { head: headHash(history, branches), openEnded }),
+    [branches, history, openEnded],
   );
-  const leftGhostLaneCount = ghostBranchLanes.length;
-  const graphWidth = useMemo(
-    () => Math.max(120, maxLaneCountForRows(rows, leftGhostLaneCount) * graphMetrics.laneStep + 20),
-    [leftGhostLaneCount, rows],
-  );
-  const graphColumnWidth = useMemo(() => graphWidth + 14, [graphWidth]);
-  const branchColumnWidth = useMemo(() => estimateBranchColumnWidth(rows), [rows]);
-  const treeColumnStyle = useMemo(
-    () =>
-      ({
-        ["--graph-col-width" as string]: `${graphColumnWidth}px`,
-        ["--branch-col-width" as string]: `${branchColumnWidth}px`,
-      }) as CSSProperties,
-    [branchColumnWidth, graphColumnWidth],
+  const { rows, laneCount } = layout;
+  // The changes sit on HEAD, so they need HEAD and an unfiltered list.
+  const hasUncommitted = uncommittedCount > 0 && layout.headRow >= 0 && layout.complete;
+  const listTop = hasUncommitted ? ROW_HEIGHT : 0;
+  const indexByHash = useMemo(() => {
+    const index = new Map<string, number>();
+    history.forEach((entry, position) => index.set(entry.hash, position).set(entry.full_hash, position));
+    return index;
+  }, [history]);
+
+  // The arrow keys move this at once; the parent follows, and a held key asks it only once at the end.
+  const [cursor, setCursor] = useState<string | null>(null);
+  const selectTimer = useRef(0);
+  const activeHash = cursor ?? selectedCommitHash;
+  const activeIndex = activeHash == null ? -1 : indexByHash.get(activeHash) ?? -1;
+  const uncommittedActive = hasUncommitted && (activeHash == null || activeHash === UNCOMMITTED);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState({ first: 0, count: 30, maxLanes: 10 });
+  const first = Math.max(0, Math.min(viewport.first, rows.length - viewport.count) - OVERSCAN);
+  const last = Math.min(rows.length, viewport.first + viewport.count + OVERSCAN);
+  const { maxLanes } = viewport;
+  const columns = useMemo(() => ({ laneCount, maxLanes }), [laneCount, maxLanes]);
+  const graphColumn = graphWidth(columns);
+
+  const [menu, setMenu] = useState<{ entry: HistoryEntry; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const scrollTop = useRef(0);
+  const measure = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    scrollTop.current = list.scrollTop;
+    const next = {
+      first: Math.max(0, Math.floor((list.scrollTop - listTop) / ROW_HEIGHT)),
+      count: Math.ceil(list.clientHeight / ROW_HEIGHT) + 1,
+      maxLanes: maxLanesFor(list.clientWidth),
+    };
+    setViewport((current) =>
+      current.first === next.first && current.count === next.count && current.maxLanes === next.maxLanes ? current : next,
+    );
+  }, [listTop]);
+
+  const isEmpty = rows.length === 0;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return undefined;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [isEmpty, measure]);
+
+  const scrollTo = useCallback((top: number) => {
+    listRef.current?.scrollTo({ top });
+    measure();
+  }, [measure]);
+
+  const reveal = useCallback((index: number, center: boolean) => {
+    const list = listRef.current;
+    if (!list) return;
+    const top = listTop + index * ROW_HEIGHT;
+    const height = list.clientHeight;
+    if (center) scrollTo(top - (height - ROW_HEIGHT) / 2);
+    // The first commit brings the changes above it into view.
+    else if (top < list.scrollTop) scrollTo(index === 0 ? 0 : top);
+    else if (top + ROW_HEIGHT > list.scrollTop + height) scrollTo(top + ROW_HEIGHT - height);
+  }, [listTop, scrollTo]);
+
+  const revealNearTop = useCallback(
+    (index: number) => scrollTo(listTop + (index - 2) * ROW_HEIGHT),
+    [listTop, scrollTo],
   );
 
+  // A scroll request often arrives before the commit it is about: the selection
+  // changes in a transition, and a search may have to be cleared first.
+  const centerPending = useRef(selectedCommitHash != null);
+  const previousRequest = useRef(scrollRequest);
   useEffect(() => {
-    if (!contextMenu) {
-      return undefined;
-    }
+    if (previousRequest.current === scrollRequest) return undefined;
+    previousRequest.current = scrollRequest;
+    centerPending.current = true;
+    window.clearTimeout(selectTimer.current);
+    setCursor(null);
+    return undefined;
+  }, [scrollRequest]);
 
-    const closeMenu = () => setContextMenu(null);
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeMenu();
+  const shown = useRef({ rows, listTop, hash: null as string | null, index: -1 });
+  useLayoutEffect(() => {
+    const before = shown.current;
+    const list = listRef.current;
+    shown.current = { rows, listTop, hash: activeHash, index: activeIndex };
+    if (!list) return;
+
+    if (before.rows === rows && before.listTop !== listTop && scrollTop.current > 0) {
+      scrollTo(scrollTop.current + listTop - before.listTop);
+    } else if (before.rows !== rows && before.rows.length > 0) {
+      const offset = before.listTop + before.index * ROW_HEIGHT - scrollTop.current;
+      const wasVisible = before.index >= 0 && offset > -ROW_HEIGHT && offset < list.clientHeight;
+      if (wasVisible && before.hash === activeHash && activeIndex >= 0) {
+        // New commits, or a search that ends: the selected row stays where it was.
+        scrollTo(listTop + activeIndex * ROW_HEIGHT - offset);
+      } else if (rows.length < before.rows.length || !indexByHash.has(before.rows[0].entry.full_hash)) {
+        scrollTo(0);
       }
-    };
+    }
+    if (activeIndex < 0) return;
+    if (centerPending.current) {
+      reveal(activeIndex, true);
+      if (before.hash !== activeHash) centerPending.current = false;
+    } else if (before.hash !== activeHash) {
+      reveal(activeIndex, false);
+    }
+  }, [activeHash, activeIndex, indexByHash, listTop, reveal, rows, scrollTo]);
 
-    window.addEventListener("pointerdown", closeMenu);
-    window.addEventListener("keydown", closeOnEscape);
-    window.addEventListener("resize", closeMenu);
-
-    return () => {
-      window.removeEventListener("pointerdown", closeMenu);
-      window.removeEventListener("keydown", closeOnEscape);
-      window.removeEventListener("resize", closeMenu);
-    };
-  }, [contextMenu]);
+  // The same branch tip can be asked for twice: then only the request changes.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const { index } = shown.current;
+      if (!centerPending.current || index < 0) return;
+      reveal(index, true);
+      centerPending.current = false;
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [reveal, scrollRequest]);
 
   useEffect(() => {
-    if (!selectedCommitHash || !tableRef.current) {
-      return;
+    if (selectedCommitHash == null || selectedCommitHash === cursor) {
+      window.clearTimeout(selectTimer.current);
+      setCursor(null);
     }
+    // Only when the parent's selection changes; the cursor is ahead of it on purpose.
+  }, [selectedCommitHash]);
+  useEffect(() => () => window.clearTimeout(selectTimer.current), []);
 
-    const escapedHash = cssEscape(selectedCommitHash);
-    const selectedRow = tableRef.current.querySelector<HTMLElement>(
-      `[data-commit-hash="${escapedHash}"], [data-commit-full-hash="${escapedHash}"]`,
-    );
-    selectedRow?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [history, scrollRequest, selectedCommitHash]);
-
+  // Not on `canLoadMore`: after a failed load that would ask again without end.
+  const nearEnd = last >= rows.length - LOAD_MORE_ROWS + OVERSCAN;
   useEffect(() => {
-    if (!contextMenu || !contextMenuRef.current) {
+    if (nearEnd && canLoadMore && !loadingMore) handlers.current.onLoadMore?.();
+  }, [nearEnd, viewport.first, rows.length]);
+
+  function select(entry: HistoryEntry, wait = 0) {
+    centerPending.current = false;
+    window.clearTimeout(selectTimer.current);
+    if (entry.hash === selectedCommitHash || entry.full_hash === selectedCommitHash) {
+      setCursor(null);
       return;
     }
+    setCursor(entry.hash);
+    const send = () => handlers.current.onSelectCommit(entry.hash);
+    if (wait) selectTimer.current = window.setTimeout(send, wait);
+    else send();
+  }
 
-    const bounds = contextMenuRef.current.getBoundingClientRect();
-    const maxX = Math.max(8, window.innerWidth - bounds.width - 8);
-    const maxY = Math.max(8, window.innerHeight - bounds.height - 8);
-    const clampedX = Math.min(Math.max(8, contextMenu.x), maxX);
-    const clampedY = Math.min(Math.max(8, contextMenu.y), maxY);
+  function selectUncommitted() {
+    if (!handlers.current.onSelectUncommitted) return;
+    centerPending.current = false;
+    window.clearTimeout(selectTimer.current);
+    setCursor(selectedCommitHash == null ? null : UNCOMMITTED);
+    handlers.current.onSelectUncommitted();
+  }
 
-    if (clampedX === contextMenu.x && clampedY === contextMenu.y) {
-      return;
+  /** Brings one branch forward. Only the style sheet reacts, so no row renders again. */
+  function focusBranch(branch: number | null) {
+    const list = listRef.current;
+    if (!list) return;
+    list.classList.toggle("isFocusing", branch != null);
+    if (branch != null) list.style.setProperty("--focused-branch", String(branch));
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    const row = rowOf(event);
+    const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+    if (!row) focusBranch(null);
+    else if ((event.target as Element).closest(".commitRef.isBranch")) focusBranch(row.branch);
+    else focusBranch(x < graphColumn ? branchAt(row, x, columns) : null);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const top = hasUncommitted && handlers.current.onSelectUncommitted ? -1 : 0;
+    const page = Math.max(1, viewport.count - 2);
+    const targets: Record<string, number> = {
+      ArrowDown: activeIndex + 1,
+      ArrowUp: activeIndex < 0 ? top : activeIndex - 1,
+      PageDown: activeIndex + page,
+      PageUp: activeIndex - page,
+      Home: top,
+      End: rows.length - 1,
+    };
+    if (!(event.key in targets)) return;
+    event.preventDefault();
+    const index = Math.max(top, Math.min(targets[event.key], rows.length - 1));
+    if (index < 0) {
+      if (!uncommittedActive) selectUncommitted();
+      scrollTo(0);
+    } else if (index !== activeIndex) select(rows[index].entry, event.repeat ? 120 : 0);
+  }
+
+  function rowOf(event: MouseEvent) {
+    const element = (event.target as Element).closest<HTMLElement>("[data-index]");
+    return element ? rows[Number(element.dataset.index)] : undefined;
+  }
+
+  function openMenu(event: MouseEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const row = rowOf(event);
+    if (row) {
+      select(row.entry);
+      setMenu({ entry: row.entry, x: event.clientX + 2, y: event.clientY + 2 });
+    } else if (activeIndex >= 0) {
+      // The menu key reports the list itself, so open at the selected row.
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const y = bounds.top + listTop + (activeIndex + 1) * ROW_HEIGHT - scrollTop.current;
+      setMenu({ entry: rows[activeIndex].entry, x: bounds.left + graphColumn, y });
     }
+  }
 
-    setContextMenu((current) =>
-      current
-        ? {
-            ...current,
-            x: clampedX,
-            y: clampedY,
-          }
-        : current,
+  if (isEmpty) {
+    return (
+      <div className="placeholder">
+        <p>{branches.length === 0 ? "No commits yet" : "No matching commits"}</p>
+      </div>
     );
-  }, [contextMenu]);
-
-  const branchToCheckout = contextMenu?.row.local_ref_names[0] ?? null;
+  }
 
   return (
     <>
+      <ActivityStrip
+        rows={rows}
+        first={viewport.first}
+        last={Math.min(rows.length, viewport.first + viewport.count - 1)}
+        onReveal={revealNearTop}
+      />
       <div
-        ref={tableRef}
-        className="historyTable historyTreeTable"
-        style={treeColumnStyle}
-        onScroll={(event) => {
-          if (!onLoadMore || !canLoadMore || loadingMore) {
-            return;
-          }
-          const element = event.currentTarget;
-          const remaining = element.scrollHeight - element.scrollTop - element.clientHeight;
-          if (remaining < 320) {
-            onLoadMore();
-          }
+        ref={listRef}
+        className="commitList"
+        role="listbox"
+        aria-label="Commits"
+        aria-activedescendant={
+          uncommittedActive ? "commit-uncommitted"
+            : activeIndex >= first && activeIndex < last ? `commit-${activeIndex}`
+            : undefined
+        }
+        tabIndex={0}
+        onScroll={measure}
+        onClick={(event) => {
+          const row = rowOf(event);
+          if (row) select(row.entry);
+          else if ((event.target as Element).closest(".isUncommitted")) selectUncommitted();
         }}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={() => focusBranch(null)}
+        onContextMenu={openMenu}
+        onKeyDown={handleKeyDown}
       >
-        {rows.map((row, rowIndex) => (
+        {hasUncommitted ? (
           <div
-            key={`${row.entry.full_hash}-${row.entry.subject}`}
-            className={`historyRow historyRow--tree ${
-              selectedCommitHash === row.entry.hash || selectedCommitHash === row.entry.full_hash ? "isSelected" : ""
-            } ${row.has_stale_ref ? "hasStaleRef" : ""} ${row.has_live_ref ? "hasLiveRef" : ""}`}
-            data-commit-hash={row.entry.hash}
-            data-commit-full-hash={row.entry.full_hash}
-            style={{
-              ["--row-accent" as string]: laneColor(row.node_color_index),
-            }}
-            role="button"
-            tabIndex={0}
-            onClick={() => onSelectCommit(row.entry.hash)}
-            onKeyDown={(event) => handleRowKey(event, row.entry.hash, onSelectCommit)}
+            id="commit-uncommitted"
+            className={`commitRow isUncommitted ${uncommittedActive ? "isSelected" : ""}`}
+            style={rowStyle(0, rows[layout.headRow].branch, graphColumn)}
+            role="option"
+            aria-selected={uncommittedActive}
           >
-            <div className="graphBranchCell">
-              {prioritizedRefs(row.refs).map((ref) => {
-                const isStaleRef = row.stale_ref_names.includes(ref.name);
-                return (
-                  <span
-                    key={`${row.entry.full_hash}-branch-${ref.kind}-${ref.name}-${String(ref.current)}`}
-                    className={`historyRef historyRef--${ref.kind} ${ref.current ? "isCurrent" : ""} ${
-                      isStaleRef ? "isStale" : ""
-                    }`}
-                    title={isStaleRef ? `${refLabel(ref)} · branch is behind upstream` : refLabel(ref)}
-                  >
-                    {refLabel(ref)}
-                  </span>
-                );
-              })}
-            </div>
-
-            <GraphTreeCell
-              row={row}
-              rowIndex={rowIndex}
-              graphWidth={graphWidth}
-              laneOffset={leftGhostLaneCount}
-              ghostBranchLanes={ghostBranchLanes}
-              onOpenMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setContextMenu({
-                  row,
-                  x: event.clientX + 6,
-                  y: event.clientY + 6,
-                });
-              }}
-            />
-
-            <div className="historyCommit historyCommit--tree">
-              <div className="historyCommitMain">
-                <strong>
-                  <span>{row.entry.subject}</span>
-                </strong>
-                {row.entry.body_summary ? (
-                  <span className="historyCommitDescription">{row.entry.body_summary}</span>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="historyAuthor">
-              <AuthorAvatar
-                className="historyAvatar"
-                author={row.entry.author}
-                authorEmail={row.entry.author_email}
-              />
-              <div className="historyAuthorText">
-                <strong>{row.entry.author}</strong>
-                <span>{row.entry.author_email}</span>
-              </div>
-            </div>
-
-            <span className="historyDate">{row.entry.date}</span>
+            <span className="commitNode" style={{ left: laneX(0, columns) - NODE_RADIUS }}>
+              <span className="commitFace" />
+            </span>
+            <span className="commitSubject truncate">
+              {uncommittedCount === 1 ? "1 uncommitted change" : `${uncommittedCount} uncommitted changes`}
+            </span>
           </div>
-        ))}
-        {loadingMore ? <div className="historyLoadMore">Loading more history…</div> : null}
+        ) : null}
+        <div className="commitRows" style={{ height: rows.length * ROW_HEIGHT }}>
+          <div className="commitWindow" style={{ top: first * ROW_HEIGHT }}>
+            <GraphLines layout={layout} first={first} last={last} columns={columns} uncommitted={hasUncommitted} />
+            {rows.slice(first, last).map((row, offset) => (
+              <CommitRow
+                key={row.entry.full_hash}
+                row={row}
+                index={first + offset}
+                count={rows.length}
+                branches={branches}
+                nodeX={laneX(row.lane, columns)}
+                graphColumn={graphColumn}
+                selected={first + offset === activeIndex}
+                dateFormat={dateFormat}
+              />
+            ))}
+          </div>
+        </div>
+        {loadingMore ? <p className="commitsLoading" role="status">Loading older commits…</p> : null}
       </div>
 
-      {contextMenu ? (
-        <div
-          ref={contextMenuRef}
-          className="commitContextMenu"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <div className="commitContextMenuTitle">{contextMenu.row.entry.subject}</div>
-          <div className="commitContextMenuMeta">{contextMenu.row.entry.hash}</div>
-          {branchToCheckout && onCheckoutBranch ? (
-            <button
-              type="button"
-              className="commitContextMenuItem"
-              onClick={() => {
-                onCheckoutBranch(branchToCheckout);
-                setContextMenu(null);
-              }}
-            >
-              Checkout branch {branchToCheckout}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="commitContextMenuItem"
-            onClick={() => {
-              onCreateBranchFromCommit(contextMenu.row.entry.hash);
-              setContextMenu(null);
-            }}
-          >
-            Create branch here
-          </button>
-          <button
-            type="button"
-            className="commitContextMenuItem"
-            onClick={() => {
-              onCheckoutCommit(contextMenu.row.entry.hash);
-              setContextMenu(null);
-            }}
-          >
-            Checkout commit (detached)
-          </button>
-          <button
-            type="button"
-            className="commitContextMenuItem"
-            onClick={() => {
-              void navigator.clipboard.writeText(contextMenu.row.entry.full_hash).catch(() => undefined);
-              setContextMenu(null);
-            }}
-          >
-            Copy commit SHA
-          </button>
-          <div className="commitContextMenuDivider" />
-          <button type="button" className="commitContextMenuItem" disabled>
-            Create worktree from this commit
-          </button>
-          <button type="button" className="commitContextMenuItem" disabled>
-            Cherry-pick commit
-          </button>
-          <button type="button" className="commitContextMenuItem" disabled>
-            Revert commit
-          </button>
-          <button type="button" className="commitContextMenuItem" disabled>
-            Compare against working directory
-          </button>
-        </div>
+      {menu ? (
+        <CommitMenu {...menu} actions={handlers.current} onClose={closeMenu} />
       ) : null}
     </>
   );
-}
+});
 
-function GraphTreeCell({
+const CommitRow = memo(function CommitRow({
   row,
-  rowIndex,
-  graphWidth,
-  laneOffset,
-  ghostBranchLanes,
-  onOpenMenu,
+  index,
+  count,
+  branches,
+  nodeX,
+  graphColumn,
+  selected,
+  dateFormat,
 }: {
-  row: GraphLayoutRow;
-  rowIndex: number;
-  graphWidth: number;
-  laneOffset: number;
-  ghostBranchLanes: GhostBranchLane[];
-  onOpenMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+  row: GraphRow;
+  index: number;
+  count: number;
+  branches: BranchInfo[];
+  nodeX: number;
+  graphColumn: number;
+  selected: boolean;
+  dateFormat: DateFormat;
 }) {
-  const width = graphWidth;
-  const centerY = graphMetrics.rowHeight / 2;
-  const nodeX = laneCenter(row.lane, laneOffset);
-  const transitions = [...row.transitions].sort(compareTransitions);
-  const activeGhostLanes = ghostBranchLanes.filter((lane) => rowIndex <= lane.tip_row);
+  const { entry } = row;
+  const labels = refLabels(entry.refs, branches);
+  const hidden = labels.slice(VISIBLE_REFS);
+  const body = entry.body_summary.trim().split("\n", 1)[0];
 
   return (
-    <div className="graphTreeCell" style={{ width }}>
-      <svg
-        className="graphTreeSvg"
-        width={width}
-        height={graphMetrics.rowHeight + 4}
-        viewBox={`0 -2 ${width} ${graphMetrics.rowHeight + 4}`}
-        aria-hidden="true"
+    <div
+      id={`commit-${index}`}
+      className={`commitRow ${selected ? "isSelected" : ""} ${row.elsewhere ? "isElsewhere" : ""}`}
+      style={rowStyle(row.color, row.branch, graphColumn)}
+      role="option"
+      aria-selected={selected}
+      aria-setsize={count}
+      aria-posinset={index + 1}
+      data-index={index}
+    >
+      <span
+        className={`commitNode ${row.merge ? "isMerge" : ""}`}
+        style={{ left: nodeX - NODE_RADIUS }}
+        title={`${entry.author} <${entry.author_email}>`}
       >
-        {activeGhostLanes.map((ghostLane) => {
-          const ghostX = laneCenter(ghostLane.lane_slot, 0);
-          const tipX = laneCenter(ghostLane.tip_lane, laneOffset);
-          const isTipRow = rowIndex === ghostLane.tip_row;
-
-          return (
-            <g key={`ghost-${ghostLane.id}-${row.entry.full_hash}`}>
-              <line
-                x1={ghostX}
-                x2={ghostX}
-                y1={-2}
-                y2={graphMetrics.rowHeight + 2}
-                className="graphTreeLine isPassive isStale isGhostLane"
-                stroke={ghostLane.color}
-              />
-              {rowIndex === 0 ? (
-                <>
-                  <circle
-                    cx={ghostX}
-                    cy={-1}
-                    r={3}
-                    className="graphTreeTopMarker isStale"
-                    stroke={ghostLane.color}
-                    fill="rgba(8, 12, 11, 0.95)"
-                  />
-                  <text
-                    x={ghostX + 7}
-                    y={8 + ghostLane.lane_slot * 2}
-                    className="graphTreeGhostLabel"
-                  >
-                    {compactBranchLabel(ghostLane.branch_name)}
-                  </text>
-                </>
-              ) : null}
-              {isTipRow && Math.abs(tipX - ghostX) > 1 ? (
-                <path
-                  d={ghostLaneJoinPath(ghostX, tipX, centerY)}
-                  className="graphTreeCurve isCarry isStale isGhostLane"
-                  stroke={ghostLane.color}
-                />
-              ) : null}
-            </g>
-          );
-        })}
-
-        {row.has_incoming ? (
-          <line
-            x1={nodeX}
-            x2={nodeX}
-            y1={-2}
-            y2={centerY}
-            className={classNames(
-              "graphTreeLine",
-              "isActive",
-              row.node_line_style === "stale" ? "isStale" : "",
-            )}
-            stroke={laneColor(row.node_color_index)}
-          />
-        ) : row.has_stale_ref ? (
-          <>
-            <line
-              x1={nodeX}
-              x2={nodeX}
-              y1={-2}
-              y2={centerY}
-              className="graphTreeLine isPassive isStale"
-              stroke={laneColor(row.node_color_index)}
-            />
-            <circle
-              cx={nodeX}
-              cy={-1}
-              r={3}
-              className="graphTreeTopMarker isStale"
-              stroke={laneColor(row.node_color_index)}
-              fill="rgba(8, 12, 11, 0.95)"
-            />
-          </>
+        <span className="commitFace">
+          {row.merge ? (
+            <GitMerge size={11} strokeWidth={2.75} aria-hidden="true" />
+          ) : (
+            <AuthorAvatar author={entry.author} email={entry.author_email} />
+          )}
+        </span>
+      </span>
+      <span className="commitRowText">
+        {labels.length > 0 ? (
+          <span className="commitRefs">
+            {labels.slice(0, VISIBLE_REFS).map((label) => <CommitRef key={`${label.kind}:${label.name}`} label={label} />)}
+            {hidden.length > 0 ? (
+              <span className="commitRefsMore" title={hidden.map((label) => label.title).join("\n")}>
+                +{hidden.length}
+              </span>
+            ) : null}
+          </span>
         ) : null}
-
-        {transitions.map((transition) => {
-          const startX = laneCenter(transition.from_lane, laneOffset);
-          const endX = laneCenter(transition.to_lane, laneOffset);
-          const stroke = laneColor(transition.color_index);
-
-          if (transition.kind === "carry") {
-            if (transition.from_lane === transition.to_lane) {
-              return (
-                <line
-                  key={`carry-${row.entry.full_hash}-${transition.hash}`}
-                  x1={startX}
-                  x2={endX}
-                  y1={-2}
-                  y2={graphMetrics.rowHeight + 2}
-                  className={classNames(
-                    "graphTreeLine",
-                    "isPassive",
-                    transition.line_style === "stale" ? "isStale" : "",
-                  )}
-                  stroke={stroke}
-                />
-              );
-            }
-
-            return (
-              <path
-                key={`carry-${row.entry.full_hash}-${transition.hash}`}
-                d={laneTransitionPath(startX, endX, -2, graphMetrics.rowHeight + 2)}
-                className={classNames(
-                  "graphTreeCurve",
-                  "isCarry",
-                  transition.line_style === "stale" ? "isStale" : "",
-                )}
-                stroke={stroke}
-              />
-            );
-          }
-
-          if (transition.from_lane === transition.to_lane) {
-            return (
-              <line
-                key={`${transition.kind}-${row.entry.full_hash}-${transition.hash}`}
-                x1={nodeX}
-                x2={nodeX}
-                y1={centerY}
-                y2={graphMetrics.rowHeight + 2}
-                className={classNames(
-                  "graphTreeLine",
-                  transition.kind === "primary" ? "isActive" : "isMerge",
-                  transition.line_style === "stale" ? "isStale" : "",
-                )}
-                stroke={stroke}
-              />
-            );
-          }
-
-          return (
-            <path
-              key={`${transition.kind}-${row.entry.full_hash}-${transition.hash}`}
-              d={laneTransitionPath(nodeX, endX, centerY, graphMetrics.rowHeight + 2)}
-              className={classNames(
-                "graphTreeCurve",
-                transition.kind === "primary" ? "isPrimary" : "isMerge",
-                transition.line_style === "stale" ? "isStale" : "",
-              )}
-              stroke={stroke}
-            />
-          );
-        })}
-      </svg>
-
-      <button
-        type="button"
-        className={classNames("graphTreeNodeButton", row.has_stale_ref ? "isStale" : "")}
-        style={{
-          left: nodeX - graphMetrics.nodeSize / 2,
-          top: centerY - graphMetrics.nodeSize / 2,
-          ["--node-accent" as string]: laneColor(row.node_color_index),
-        }}
-        onContextMenu={onOpenMenu}
-        onClick={(event) => event.stopPropagation()}
-        aria-label={nodeTooltip(row)}
-        data-tooltip={nodeTooltip(row)}
-      >
-        <AuthorAvatar
-          className="graphTreeNodeAvatar"
-          author={row.entry.author}
-          authorEmail={row.entry.author_email}
-        />
-      </button>
+        <span className="commitWords">
+          <span className="commitSubject truncate" title={entry.subject}>{entry.subject}</span>
+          {body ? <span className="commitBody truncate">{body}</span> : null}
+        </span>
+      </span>
+      <span className="commitAuthor truncate" title={`${entry.author} <${entry.author_email}>`}>{entry.author}</span>
+      <span className="commitDate" title={entry.date}>{formatCommitDate(entry.date, dateFormat)}</span>
+      <span className="commitHash">{entry.hash}</span>
     </div>
   );
-}
+});
 
-function nodeTooltip(row: GraphLayoutRow) {
-  const author = row.entry.author.trim();
-  const email = row.entry.author_email.trim();
-  const identity = author && email ? `${author} <${email}>` : author || email;
-  const description = row.entry.body_summary.trim();
-  const message = description
-    ? `${row.entry.hash} · ${row.entry.subject}\n${description}`
-    : `${row.entry.hash} · ${row.entry.subject}`;
-
-  return identity ? `${identity}\n${message}` : message;
-}
-
-function laneCenter(index: number, laneOffset = 0) {
-  return (index + laneOffset) * graphMetrics.laneStep + 10;
-}
-
-function laneColor(index: number) {
-  return lanePalette[index % lanePalette.length];
-}
-
-function classNames(...values: Array<string | undefined | false>) {
-  return values.filter(Boolean).join(" ");
-}
-
-function laneTransitionPath(startX: number, endX: number, startY: number, endY: number) {
-  const midY = startY + (endY - startY) * 0.58;
-  return `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
-}
-
-function ghostLaneJoinPath(startX: number, endX: number, y: number) {
-  const midX = startX + (endX - startX) * 0.5;
-  return `M ${startX} ${y} C ${midX} ${y}, ${midX} ${y}, ${endX} ${y}`;
-}
-
-function transitionPriority(transition: GraphLayoutRow["transitions"][number]) {
-  switch (transition.kind) {
-    case "carry":
-      return 0;
-    case "primary":
-      return 1;
-    case "merge":
-      return 2;
-    default:
-      return 3;
-  }
-}
-
-function compareTransitions(
-  left: GraphLayoutRow["transitions"][number],
-  right: GraphLayoutRow["transitions"][number],
-) {
-  const priorityDiff = transitionPriority(left) - transitionPriority(right);
-  if (priorityDiff !== 0) {
-    return priorityDiff;
-  }
-
-  const spanDiff =
-    Math.abs(right.to_lane - right.from_lane) - Math.abs(left.to_lane - left.from_lane);
-  if (spanDiff !== 0) {
-    return spanDiff;
-  }
-
-  const targetDiff = left.to_lane - right.to_lane;
-  if (targetDiff !== 0) {
-    return targetDiff;
-  }
-
-  return left.from_lane - right.from_lane;
-}
-
-function maxLaneCountForRows(rows: GraphLayoutRow[], laneOffset: number) {
-  return Math.max(6, ...rows.map((row) => row.lane_count + laneOffset));
-}
-
-function estimateBranchColumnWidth(rows: GraphLayoutRow[]) {
-  let maxChars = 12;
-  for (const row of rows) {
-    for (const ref of prioritizedRefs(row.refs)) {
-      maxChars = Math.max(maxChars, refLabel(ref).length);
-    }
-  }
-
-  const estimated = Math.round(maxChars * 7.2 + 52);
-  return Math.max(180, Math.min(360, estimated));
-}
-
-function buildGhostBranchLanes(
-  rows: GraphLayoutRow[],
-  branches: BranchInfo[],
-  history: import("../../types").HistoryEntry[],
-): GhostBranchLane[] {
-  if (rows.length === 0 || branches.length === 0 || history.length === 0) {
-    return [];
-  }
-
-  const rowByHash = new Map<string, { rowIndex: number; lane: number; color: string }>();
-  rows.forEach((row, rowIndex) => {
-    const full = row.entry.full_hash;
-    if (full) {
-      rowByHash.set(full, {
-        rowIndex,
-        lane: row.lane,
-        color: laneColor(row.node_color_index),
-      });
-    }
-  });
-
-  const localBranches = branches;
-  const ancestryMemo = new Map<string, boolean>();
-  const parentsByHash = new Map<string, string[]>();
-  const mergedSideParentHashes = new Set<string>();
-  history.forEach((entry) => {
-    const full = entry.full_hash || entry.hash;
-    const parents = entry.parents.filter(Boolean);
-    parentsByHash.set(full, parents);
-    parents.slice(1).forEach((parent) => mergedSideParentHashes.add(parent));
-  });
-
-  const candidates = localBranches
-    .map((branch) => {
-      const tip = rowByHash.get(branch.hash);
-      if (!tip || branch.head || tip.rowIndex <= 0) {
-        return null;
-      }
-
-      if (mergedSideParentHashes.has(branch.hash)) {
-        return null;
-      }
-
-      const hasDescendantBranch = localBranches.some((other) => {
-        if (other.name === branch.name) {
-          return false;
-        }
-        const otherTip = rowByHash.get(other.hash);
-        if (!otherTip || otherTip.rowIndex >= tip.rowIndex) {
-          return false;
-        }
-        return isAncestorOf(branch.hash, other.hash, parentsByHash, ancestryMemo);
-      });
-
-      if (!hasDescendantBranch) {
-        return null;
-      }
-
-      return {
-        id: `${branch.name}:${branch.hash}`,
-        branch_name: branch.name,
-        color: tip.color,
-        tip_row: tip.rowIndex,
-        tip_lane: tip.lane,
-      };
-    })
-    .filter((lane): lane is Omit<GhostBranchLane, "lane_slot"> => lane != null)
-    .sort((left, right) => right.tip_row - left.tip_row);
-
-  return candidates.map((lane, index) => ({
-    ...lane,
-    lane_slot: index,
-  }));
-}
-
-function compactBranchLabel(name: string) {
-  const normalized = name.replace(/^refs\/heads\//, "");
-  if (normalized.length <= 18) {
-    return normalized;
-  }
-  return `…${normalized.slice(-17)}`;
-}
-
-function isAncestorOf(
-  ancestorHash: string,
-  descendantHash: string,
-  parentsByHash: Map<string, string[]>,
-  memo: Map<string, boolean>,
-) {
-  if (ancestorHash === descendantHash) {
-    return true;
-  }
-
-  const cacheKey = `${ancestorHash}|${descendantHash}`;
-  const cached = memo.get(cacheKey);
-  if (cached != null) {
-    return cached;
-  }
-
-  const visited = new Set<string>();
-  const stack = [descendantHash];
-
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current || visited.has(current)) {
-      continue;
-    }
-    visited.add(current);
-
-    const parents = parentsByHash.get(current) ?? [];
-    for (const parent of parents) {
-      if (parent === ancestorHash) {
-        memo.set(cacheKey, true);
-        return true;
-      }
-      if (!visited.has(parent)) {
-        stack.push(parent);
-      }
-    }
-  }
-
-  memo.set(cacheKey, false);
-  return false;
-}
-
-function prioritizedRefs(refs: HistoryRef[]) {
-  return [...refs]
-    .sort((left, right) => {
-      if (left.current && !right.current) {
-        return -1;
-      }
-      if (!left.current && right.current) {
-        return 1;
-      }
-      if (left.kind === "local_branch" && right.kind !== "local_branch") {
-        return -1;
-      }
-      if (left.kind !== "local_branch" && right.kind === "local_branch") {
-        return 1;
-      }
-      if (left.kind === "tag" && right.kind !== "tag") {
-        return -1;
-      }
-      if (left.kind !== "tag" && right.kind === "tag") {
-        return 1;
-      }
-      if (left.kind === "remote_branch" && right.kind !== "remote_branch") {
-        return 1;
-      }
-      if (left.kind !== "remote_branch" && right.kind === "remote_branch") {
-        return -1;
-      }
-      return left.name.localeCompare(right.name);
-    })
-    .filter((ref, _index, all) => {
-      if (ref.kind === "remote_branch") {
-        const hasLocal = all.some((candidate) => candidate.kind === "local_branch");
-        return !hasLocal;
-      }
-      return true;
-    })
-    .slice(0, 2);
-}
-
-function handleRowKey(
-  event: ReactKeyboardEvent<HTMLDivElement>,
-  commitHash: string,
-  onSelectCommit: (commitHash: string) => void,
-) {
-  if (event.key === "Enter" || event.key === " ") {
-    event.preventDefault();
-    onSelectCommit(commitHash);
-  }
-}
-
-function cssEscape(value: string) {
-  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-    return CSS.escape(value);
-  }
-  return value.replace(/["\\]/g, "\\$&");
-}
-
-function avatarInitials(author: string) {
-  const parts = author
-    .split(/\s+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (parts.length === 0) {
-    return "G";
-  }
-  return parts
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
-function AuthorAvatar({
-  author,
-  authorEmail,
-  className,
-}: {
-  author: string;
-  authorEmail: string;
-  className: string;
-}) {
-  const [broken, setBroken] = useState(false);
-  const src = useMemo(() => gravatarUrl(authorEmail), [authorEmail]);
-
-  if (!src || broken) {
-    return (
-      <div
-        className={className}
-        style={{
-          background: avatarBackground(author, authorEmail),
-        }}
-      >
-        {avatarInitials(author)}
-      </div>
-    );
-  }
-
+function CommitRef({ label: { kind, name, title, synced } }: { label: RefLabel }) {
+  const Icon = kind === "tag" ? Tag : kind === "remote" ? Cloud : GitBranch;
   return (
-    <img
-      className={`${className} historyAvatarImage`}
-      src={src}
-      alt={author}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setBroken(true)}
-    />
+    <span className={`commitRef ${kind} ${kind === "tag" ? "" : "isBranch"}`} title={title}>
+      <Icon size={12} aria-hidden="true" />
+      <span className="truncate">{name}</span>
+      {synced ? <CloudCheck size={13} aria-label="In sync" /> : null}
+    </span>
   );
 }
 
-function avatarBackground(author: string, authorEmail: string) {
-  const seed = `${author}|${authorEmail}`;
-  let hash = 0;
-  for (let index = 0; index < seed.length; index += 1) {
-    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
-  }
-  const hue = hash % 360;
-  return `linear-gradient(135deg, hsla(${hue}, 76%, 56%, 0.94), hsla(${
-    (hue + 42) % 360
-  }, 72%, 48%, 0.94))`;
+const rowStyle = (color: number, branch: number, graphColumn: number) =>
+  ({ "--lane": laneColor(color), "--wash": color === 0 ? "0%" : "4%", "--graph-width": `${graphColumn}px`, ...branchStyle(branch) }) as CSSProperties;
+
+function headHash(history: HistoryEntry[], branches: BranchInfo[]) {
+  const entry = history.find((item) => item.refs.some((ref) => ref.current || ref.kind === "head"));
+  return entry ? entry.full_hash || entry.hash : branches.find((branch) => branch.head)?.hash;
 }
 
-function gravatarUrl(authorEmail: string) {
-  const normalized = authorEmail.trim().toLowerCase();
-  if (!normalized) {
-    return "";
-  }
-  return `https://www.gravatar.com/avatar/${md5(normalized)}?d=404&s=72`;
+function formatCommitDate(value: string, format: DateFormat) {
+  const timestamp = Date.parse(`${value}T00:00:00`);
+  // The backend sends `--date=short` (YYYY-MM-DD), which is already the
+  // absolute form we want to show.
+  if (format === "absolute" || !Number.isFinite(timestamp)) return value;
+
+  const days = Math.max(0, Math.floor((Date.now() - timestamp) / 86_400_000));
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return ago(days, "day");
+  if (days < 30) return ago(Math.floor(days / 7), "week");
+  if (days < 365) return ago(Math.floor(days / 30), "month");
+  return ago(Math.floor(days / 365), "year");
 }
 
-function md5(value: string) {
-  return hex(md51(value));
-}
-
-function md51(value: string) {
-  let state = [1732584193, -271733879, -1732584194, 271733878];
-  let index = 0;
-
-  for (; index + 64 <= value.length; index += 64) {
-    md5cycle(state, md5blk(value.substring(index, index + 64)));
-  }
-
-  const tail = Array<number>(16).fill(0);
-  let remainder = value.substring(index);
-  for (let i = 0; i < remainder.length; i += 1) {
-    tail[i >> 2] |= remainder.charCodeAt(i) << ((i % 4) << 3);
-  }
-  tail[remainder.length >> 2] |= 0x80 << ((remainder.length % 4) << 3);
-  if (remainder.length > 55) {
-    md5cycle(state, tail);
-    tail.fill(0);
-  }
-  tail[14] = value.length * 8;
-  md5cycle(state, tail);
-  return state;
-}
-
-function md5blk(value: string) {
-  const blocks = Array<number>(16);
-  for (let i = 0; i < 64; i += 4) {
-    blocks[i >> 2] =
-      value.charCodeAt(i) +
-      (value.charCodeAt(i + 1) << 8) +
-      (value.charCodeAt(i + 2) << 16) +
-      (value.charCodeAt(i + 3) << 24);
-  }
-  return blocks;
-}
-
-function md5cycle(state: number[], block: number[]) {
-  let [a, b, c, d] = state;
-
-  a = ff(a, b, c, d, block[0], 7, -680876936);
-  d = ff(d, a, b, c, block[1], 12, -389564586);
-  c = ff(c, d, a, b, block[2], 17, 606105819);
-  b = ff(b, c, d, a, block[3], 22, -1044525330);
-  a = ff(a, b, c, d, block[4], 7, -176418897);
-  d = ff(d, a, b, c, block[5], 12, 1200080426);
-  c = ff(c, d, a, b, block[6], 17, -1473231341);
-  b = ff(b, c, d, a, block[7], 22, -45705983);
-  a = ff(a, b, c, d, block[8], 7, 1770035416);
-  d = ff(d, a, b, c, block[9], 12, -1958414417);
-  c = ff(c, d, a, b, block[10], 17, -42063);
-  b = ff(b, c, d, a, block[11], 22, -1990404162);
-  a = ff(a, b, c, d, block[12], 7, 1804603682);
-  d = ff(d, a, b, c, block[13], 12, -40341101);
-  c = ff(c, d, a, b, block[14], 17, -1502002290);
-  b = ff(b, c, d, a, block[15], 22, 1236535329);
-
-  a = gg(a, b, c, d, block[1], 5, -165796510);
-  d = gg(d, a, b, c, block[6], 9, -1069501632);
-  c = gg(c, d, a, b, block[11], 14, 643717713);
-  b = gg(b, c, d, a, block[0], 20, -373897302);
-  a = gg(a, b, c, d, block[5], 5, -701558691);
-  d = gg(d, a, b, c, block[10], 9, 38016083);
-  c = gg(c, d, a, b, block[15], 14, -660478335);
-  b = gg(b, c, d, a, block[4], 20, -405537848);
-  a = gg(a, b, c, d, block[9], 5, 568446438);
-  d = gg(d, a, b, c, block[14], 9, -1019803690);
-  c = gg(c, d, a, b, block[3], 14, -187363961);
-  b = gg(b, c, d, a, block[8], 20, 1163531501);
-  a = gg(a, b, c, d, block[13], 5, -1444681467);
-  d = gg(d, a, b, c, block[2], 9, -51403784);
-  c = gg(c, d, a, b, block[7], 14, 1735328473);
-  b = gg(b, c, d, a, block[12], 20, -1926607734);
-
-  a = hh(a, b, c, d, block[5], 4, -378558);
-  d = hh(d, a, b, c, block[8], 11, -2022574463);
-  c = hh(c, d, a, b, block[11], 16, 1839030562);
-  b = hh(b, c, d, a, block[14], 23, -35309556);
-  a = hh(a, b, c, d, block[1], 4, -1530992060);
-  d = hh(d, a, b, c, block[4], 11, 1272893353);
-  c = hh(c, d, a, b, block[7], 16, -155497632);
-  b = hh(b, c, d, a, block[10], 23, -1094730640);
-  a = hh(a, b, c, d, block[13], 4, 681279174);
-  d = hh(d, a, b, c, block[0], 11, -358537222);
-  c = hh(c, d, a, b, block[3], 16, -722521979);
-  b = hh(b, c, d, a, block[6], 23, 76029189);
-  a = hh(a, b, c, d, block[9], 4, -640364487);
-  d = hh(d, a, b, c, block[12], 11, -421815835);
-  c = hh(c, d, a, b, block[15], 16, 530742520);
-  b = hh(b, c, d, a, block[2], 23, -995338651);
-
-  a = ii(a, b, c, d, block[0], 6, -198630844);
-  d = ii(d, a, b, c, block[7], 10, 1126891415);
-  c = ii(c, d, a, b, block[14], 15, -1416354905);
-  b = ii(b, c, d, a, block[5], 21, -57434055);
-  a = ii(a, b, c, d, block[12], 6, 1700485571);
-  d = ii(d, a, b, c, block[3], 10, -1894986606);
-  c = ii(c, d, a, b, block[10], 15, -1051523);
-  b = ii(b, c, d, a, block[1], 21, -2054922799);
-  a = ii(a, b, c, d, block[8], 6, 1873313359);
-  d = ii(d, a, b, c, block[15], 10, -30611744);
-  c = ii(c, d, a, b, block[6], 15, -1560198380);
-  b = ii(b, c, d, a, block[13], 21, 1309151649);
-  a = ii(a, b, c, d, block[4], 6, -145523070);
-  d = ii(d, a, b, c, block[11], 10, -1120210379);
-  c = ii(c, d, a, b, block[2], 15, 718787259);
-  b = ii(b, c, d, a, block[9], 21, -343485551);
-
-  state[0] = add32(a, state[0]);
-  state[1] = add32(b, state[1]);
-  state[2] = add32(c, state[2]);
-  state[3] = add32(d, state[3]);
-}
-
-function cmn(q: number, a: number, b: number, x: number, s: number, t: number) {
-  return add32(((add32(add32(a, q), add32(x, t)) << s) | ((add32(add32(a, q), add32(x, t)) >>> (32 - s)))) as number, b);
-}
-
-function ff(a: number, b: number, c: number, d: number, x: number, s: number, t: number) {
-  return cmn((b & c) | (~b & d), a, b, x, s, t);
-}
-
-function gg(a: number, b: number, c: number, d: number, x: number, s: number, t: number) {
-  return cmn((b & d) | (c & ~d), a, b, x, s, t);
-}
-
-function hh(a: number, b: number, c: number, d: number, x: number, s: number, t: number) {
-  return cmn(b ^ c ^ d, a, b, x, s, t);
-}
-
-function ii(a: number, b: number, c: number, d: number, x: number, s: number, t: number) {
-  return cmn(c ^ (b | ~d), a, b, x, s, t);
-}
-
-function hex(values: number[]) {
-  return values
-    .map((value) => {
-      const normalized = (value >>> 0).toString(16);
-      return normalized.padStart(8, "0").match(/../g)?.reverse().join("") ?? normalized;
-    })
-    .join("");
-}
-
-function add32(a: number, b: number) {
-  return (a + b) & 0xffffffff;
-}
-
-function refLabel(ref: HistoryRef) {
-  switch (ref.kind) {
-    case "tag":
-      return ref.name.replace(/^tag:\s*/, "");
-    default:
-      return ref.name;
-  }
-}
+const ago = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"} ago`;

@@ -1,173 +1,138 @@
 mod commands;
+mod desktop;
 mod git;
 mod imports;
 mod models;
+mod paths;
 mod ssh;
 mod state;
 mod storage;
+#[cfg(test)]
+mod test_support;
 
-use crate::commands::{
-    apply_imports, checkout_branch, checkout_commit, clone_repo, close_tab, commit_changes,
-    create_branch, create_profile, delete_profile, discard_path_change, disconnect_integration,
-    fetch_repo, generate_profile_ssh_key, get_state, ignore_path_change, init_repo,
-    list_import_sources, load_commit_details, load_commit_file_diff, load_conflict_file,
-    load_repo_snapshot, load_working_tree_file_diff, open_repo, pop_stash, preview_import,
-    pull_repo, push_repo, reorder_tab, reset_all_data, resolve_conflict_side,
-    save_conflict_resolution, select_profile, select_tab, stage_all_changes, stage_file_change,
-    stash_changes, unstage_file_change, update_integration, update_preferences, update_profile,
-    update_profile_ssh,
-};
 use crate::state::AppState;
-use tauri::image::Image;
-use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
+use std::path::Path;
 
-pub(crate) const APP_ORG: &str = "Project K";
-pub(crate) const APP_AUTHOR: &str = "HydraGit";
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+
+    // An isolated QA session runs next to the user's own HydraGit, so it must
+    // neither hand its folders over to it nor share its window position.
+    if !paths::is_isolated_session() {
+        use tauri_plugin_window_state::StateFlags;
+
+        builder = builder
+            // Has to come first: a second launch exits here.
+            .plugin(tauri_plugin_single_instance::init(|app, args, directory| {
+                desktop::show_main_window(app);
+                desktop::open_repositories(
+                    app,
+                    desktop::folders_from_args(args, Path::new(&directory)),
+                );
+            }))
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
+                    .build(),
+            );
+    }
+
+    builder
         .plugin(tauri_plugin_dialog::init())
-        .menu(|handle| {
-            let icon = Image::from_bytes(include_bytes!("../icons/icon.png")).ok();
-
-            let about_metadata = AboutMetadata {
-                name: Some("HydraGit".into()),
-                version: Some("0.1.0".into()),
-                short_version: Some("0.1".into()),
-                copyright: Some("\u{00a9} 2026 Project K. All rights reserved.".into()),
-                credits: Some("Made by Victor Xirau".into()),
-                icon,
-                ..Default::default()
-            };
-
-            let app_menu = Submenu::with_items(
-                handle,
-                "HydraGit",
-                true,
-                &[
-                    &PredefinedMenuItem::about(
-                        handle,
-                        Some("About HydraGit"),
-                        Some(about_metadata),
-                    )?,
-                    &PredefinedMenuItem::separator(handle)?,
-                    &PredefinedMenuItem::services(handle, None)?,
-                    &PredefinedMenuItem::separator(handle)?,
-                    &PredefinedMenuItem::hide(handle, None)?,
-                    &PredefinedMenuItem::hide_others(handle, None)?,
-                    &PredefinedMenuItem::show_all(handle, None)?,
-                    &PredefinedMenuItem::separator(handle)?,
-                    &PredefinedMenuItem::quit(handle, None)?,
-                ],
-            )?;
-
-            let file_menu = Submenu::with_items(
-                handle,
-                "File",
-                true,
-                &[&PredefinedMenuItem::close_window(handle, None)?],
-            )?;
-
-            let edit_menu = Submenu::with_items(
-                handle,
-                "Edit",
-                true,
-                &[
-                    &PredefinedMenuItem::undo(handle, None)?,
-                    &PredefinedMenuItem::redo(handle, None)?,
-                    &PredefinedMenuItem::separator(handle)?,
-                    &PredefinedMenuItem::cut(handle, None)?,
-                    &PredefinedMenuItem::copy(handle, None)?,
-                    &PredefinedMenuItem::paste(handle, None)?,
-                    &PredefinedMenuItem::select_all(handle, None)?,
-                ],
-            )?;
-
-            let view_menu = Submenu::with_items(
-                handle,
-                "View",
-                true,
-                &[&PredefinedMenuItem::fullscreen(handle, None)?],
-            )?;
-
-            let window_menu = Submenu::with_items(
-                handle,
-                "Window",
-                true,
-                &[
-                    &PredefinedMenuItem::minimize(handle, None)?,
-                    &PredefinedMenuItem::maximize(handle, None)?,
-                ],
-            )?;
-
-            let help_menu = Submenu::with_items(
-                handle,
-                "Help",
-                true,
-                &[&PredefinedMenuItem::about(
-                    handle,
-                    Some("About HydraGit"),
-                    None,
-                )?],
-            )?;
-
-            Menu::with_items(
-                handle,
-                &[
-                    &app_menu,
-                    &file_menu,
-                    &edit_menu,
-                    &view_menu,
-                    &window_menu,
-                    &help_menu,
-                ],
-            )
-        })
+        .plugin(tauri_plugin_opener::init())
         .manage(AppState::new())
+        .menu(desktop::build_menu)
+        .on_menu_event(desktop::handle_menu_event)
+        .on_window_event(|window, event| {
+            // Closing the window keeps a Mac app running; the Dock brings it back.
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                use tauri::Manager;
+                api.prevent_close();
+                let _ = window.app_handle().hide();
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (window, event);
+        })
+        .setup(|app| {
+            let directory = std::env::current_dir().unwrap_or_default();
+            let folders = desktop::folders_from_args(std::env::args(), &directory);
+            desktop::open_repositories(app.handle(), folders);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
-            get_state,
-            update_preferences,
-            reset_all_data,
-            create_profile,
-            update_profile,
-            update_profile_ssh,
-            update_integration,
-            disconnect_integration,
-            generate_profile_ssh_key,
-            select_profile,
-            delete_profile,
-            open_repo,
-            list_import_sources,
-            preview_import,
-            apply_imports,
-            clone_repo,
-            init_repo,
-            select_tab,
-            close_tab,
-            reorder_tab,
-            load_repo_snapshot,
-            load_commit_details,
-            load_commit_file_diff,
-            load_working_tree_file_diff,
-            fetch_repo,
-            pull_repo,
-            push_repo,
-            stage_all_changes,
-            stage_file_change,
-            unstage_file_change,
-            discard_path_change,
-            ignore_path_change,
-            stash_changes,
-            pop_stash,
-            checkout_branch,
-            checkout_commit,
-            create_branch,
-            commit_changes,
-            load_conflict_file,
-            save_conflict_resolution,
-            resolve_conflict_side
+            commands::app::get_state,
+            commands::app::take_startup_notice,
+            commands::app::reset_all_data,
+            commands::app::update_preferences,
+            commands::profiles::create_profile,
+            commands::profiles::update_profile,
+            commands::profiles::update_profile_ssh,
+            commands::profiles::update_integration,
+            commands::profiles::disconnect_integration,
+            commands::profiles::generate_profile_ssh_key,
+            commands::profiles::select_profile,
+            commands::profiles::delete_profile,
+            commands::imports::list_import_sources,
+            commands::imports::preview_import,
+            commands::imports::apply_imports,
+            commands::repos::open_repo,
+            commands::repos::clone_repo,
+            commands::repos::init_repo,
+            commands::repos::select_tab,
+            commands::repos::close_tab,
+            commands::repos::reorder_tab,
+            commands::repos::load_repo_snapshot,
+            commands::repos::load_commit_details,
+            commands::repos::load_commit_file_diff,
+            commands::repos::load_working_tree_file_diff,
+            commands::repos::load_conflict_file,
+            commands::repos::fetch_repo,
+            commands::repos::push_repo,
+            commands::repos::pull_repo,
+            commands::repos::stage_all_changes,
+            commands::repos::stage_paths_changes,
+            commands::repos::unstage_paths_changes,
+            commands::repos::discard_paths_changes,
+            commands::repos::ignore_path_change,
+            commands::repos::stash_changes,
+            commands::repos::pop_stash,
+            commands::repos::checkout_branch,
+            commands::repos::checkout_commit,
+            commands::repos::create_branch,
+            commands::repos::delete_branch,
+            commands::repos::commit_changes,
+            commands::repos::undo_last_commit,
+            commands::repos::cherry_pick_commit,
+            commands::repos::revert_commit,
+            commands::repos::abort_operation,
+            commands::repos::continue_operation,
+            commands::repos::save_conflict_resolution,
+            commands::repos::resolve_conflict_side,
+            commands::system::take_pending_repositories,
+            commands::system::set_repository_menu_enabled,
+            commands::system::reveal_in_file_manager,
+            commands::system::open_in_terminal,
+            commands::system::open_on_remote,
+            commands::system::load_avatar,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running HydraGit");
+        .build(tauri::generate_context!())
+        .expect("error while starting HydraGit")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            match event {
+                tauri::RunEvent::Opened { urls } => {
+                    let folders = urls
+                        .iter()
+                        .filter_map(|url| url.to_file_path().ok())
+                        .filter_map(|path| desktop::folder_containing(&path))
+                        .collect();
+                    desktop::open_repositories(app, folders);
+                }
+                tauri::RunEvent::Reopen { .. } => desktop::show_main_window(app),
+                _ => {}
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }

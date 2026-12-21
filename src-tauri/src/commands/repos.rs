@@ -1,11 +1,12 @@
+use super::display_error;
 use crate::git::{
     CommitDetails, ConflictFile, ConflictSide, GitIdentity, RepoSnapshot, SnapshotOptions,
-    branching, commit, history, staging, utils,
+    branching, commit, history, operations, staging, utils,
 };
 use crate::models::{AppPreferences, PersistedState};
-use crate::state::AppState;
-use anyhow::Result;
-use std::path::Path;
+use crate::state::{AppState, lock_unpoisoned};
+use anyhow::{Result, anyhow, bail};
+use std::path::{Component, Path};
 use tauri::State;
 
 #[tauri::command]
@@ -14,15 +15,9 @@ pub async fn open_repo(
     profile_id: String,
     repo_path: String,
 ) -> Result<PersistedState, String> {
-    let mut store = state
-        .store
-        .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?;
-    store
-        .add_repo_tab(&profile_id, &repo_path)
-        .map_err(|error| error.to_string())?;
-    store.save().map_err(|error| error.to_string())?;
-    Ok(store.persisted.clone())
+    state
+        .update(|store| store.add_repo_tab(&profile_id, &repo_path))
+        .map_err(display_error)
 }
 
 #[tauri::command]
@@ -33,34 +28,18 @@ pub async fn clone_repo(
     destination_parent: String,
     folder_name: String,
 ) -> Result<PersistedState, String> {
-    let identity = {
-        let store = state
-            .store
-            .lock()
-            .map_err(|_| "State lock poisoned".to_owned())?;
-        store
-            .identity_for_profile(&profile_id)
-            .map_err(|error| error.to_string())?
-    };
-
-    let destination = Path::new(&destination_parent).join(folder_name.trim());
-    let destination_string = destination.to_string_lossy().to_string();
-    tauri::async_runtime::spawn_blocking(move || {
-        utils::clone_repo(&url, &destination_string, &identity)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())?;
-
-    let mut store = state
-        .store
+    let identity = state
         .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?;
-    store
-        .add_repo_tab(&profile_id, &destination.to_string_lossy())
-        .map_err(|error| error.to_string())?;
-    store.save().map_err(|error| error.to_string())?;
-    Ok(store.persisted.clone())
+        .identity_for_profile(&profile_id)
+        .map_err(display_error)?;
+    let destination = new_repo_path(&destination_parent, &folder_name).map_err(display_error)?;
+
+    let target = destination.clone();
+    run_blocking(move || utils::clone_repo(url.trim(), &target, &identity)).await?;
+
+    state
+        .update(|store| store.add_repo_tab(&profile_id, &destination))
+        .map_err(display_error)
 }
 
 #[tauri::command]
@@ -70,37 +49,38 @@ pub async fn init_repo(
     destination_parent: String,
     folder_name: String,
 ) -> Result<PersistedState, String> {
-    let (identity, default_branch_name) = {
-        let store = state
-            .store
-            .lock()
-            .map_err(|_| "State lock poisoned".to_owned())?;
-        (
-            store
-                .identity_for_profile(&profile_id)
-                .map_err(|error| error.to_string())?,
-            store.persisted.preferences.default_branch_name.clone(),
-        )
-    };
-
-    let destination = Path::new(&destination_parent).join(folder_name.trim());
-    let destination_string = destination.to_string_lossy().to_string();
-    tauri::async_runtime::spawn_blocking(move || {
-        commit::init_repo(&destination_string, &identity, &default_branch_name)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())?;
-
-    let mut store = state
-        .store
+    let default_branch_name = state
         .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?;
-    store
-        .add_repo_tab(&profile_id, &destination.to_string_lossy())
-        .map_err(|error| error.to_string())?;
-    store.save().map_err(|error| error.to_string())?;
-    Ok(store.persisted.clone())
+        .persisted
+        .preferences
+        .default_branch_name
+        .clone();
+    let destination = new_repo_path(&destination_parent, &folder_name).map_err(display_error)?;
+
+    let target = destination.clone();
+    run_blocking(move || commit::init_repo(&target, &default_branch_name)).await?;
+
+    state
+        .update(|store| store.add_repo_tab(&profile_id, &destination))
+        .map_err(display_error)
+}
+
+/// The folder name comes from a text field, so make sure it stays one folder
+/// inside the chosen parent.
+fn new_repo_path(parent: &str, folder_name: &str) -> Result<String> {
+    let parent = Path::new(parent.trim());
+    let folder_name = folder_name.trim();
+    let mut components = Path::new(folder_name).components();
+    if !matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    ) {
+        bail!("{folder_name:?} is not a valid folder name");
+    }
+    if !parent.is_absolute() || !parent.is_dir() {
+        bail!("{} is not a folder", parent.display());
+    }
+    Ok(parent.join(folder_name).to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -109,21 +89,17 @@ pub async fn select_tab(
     profile_id: String,
     tab_id: String,
 ) -> Result<PersistedState, String> {
-    let mut store = state
-        .store
-        .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?;
-    let profile_idx = store
-        .profile_index(&profile_id)
-        .map_err(|error| error.to_string())?;
-    let profile = &mut store.persisted.profiles[profile_idx];
-    if !profile.tabs.iter().any(|tab| tab.id == tab_id) {
-        return Err(format!("Tab {tab_id} was not found"));
-    }
-    profile.active_tab_id = Some(tab_id);
-    store.persisted.active_profile_id = Some(profile_id);
-    store.save().map_err(|error| error.to_string())?;
-    Ok(store.persisted.clone())
+    state
+        .update(|store| {
+            let profile = store.profile_mut(&profile_id)?;
+            if !profile.tabs.iter().any(|tab| tab.id == tab_id) {
+                bail!("Tab {tab_id} was not found");
+            }
+            profile.active_tab_id = Some(tab_id);
+            store.persisted.active_profile_id = Some(profile_id);
+            Ok(())
+        })
+        .map_err(display_error)
 }
 
 #[tauri::command]
@@ -132,20 +108,9 @@ pub async fn close_tab(
     profile_id: String,
     tab_id: String,
 ) -> Result<PersistedState, String> {
-    let mut store = state
-        .store
-        .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?;
-    let profile_idx = store
-        .profile_index(&profile_id)
-        .map_err(|error| error.to_string())?;
-    let profile = &mut store.persisted.profiles[profile_idx];
-    profile.tabs.retain(|tab| tab.id != tab_id);
-    if profile.active_tab_id.as_deref() == Some(&tab_id) {
-        profile.active_tab_id = profile.tabs.first().map(|tab| tab.id.clone());
-    }
-    store.save().map_err(|error| error.to_string())?;
-    Ok(store.persisted.clone())
+    state
+        .update(|store| store.close_repo_tab(&profile_id, &tab_id))
+        .map_err(display_error)
 }
 
 #[tauri::command]
@@ -156,133 +121,68 @@ pub async fn reorder_tab(
     target_tab_id: Option<String>,
     place_after: bool,
 ) -> Result<PersistedState, String> {
-    let mut store = state
-        .store
-        .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?;
-    store
-        .reorder_repo_tab(
-            &profile_id,
-            &dragged_tab_id,
-            target_tab_id.as_deref(),
-            place_after,
-        )
-        .map_err(|error| error.to_string())?;
-    store.save().map_err(|error| error.to_string())?;
-    Ok(store.persisted.clone())
+    state
+        .update(|store| {
+            store.reorder_repo_tab(
+                &profile_id,
+                &dragged_tab_id,
+                target_tab_id.as_deref(),
+                place_after,
+            )
+        })
+        .map_err(display_error)
 }
 
 #[tauri::command]
 pub async fn load_repo_snapshot(
     state: State<'_, AppState>,
-    profile_id: String,
     repo_path: String,
     commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
-    let _ = profile_id;
-    let mut snapshot_options = {
-        let store = state
-            .store
-            .lock()
-            .map_err(|_| "State lock poisoned".to_owned())?;
-        store.snapshot_options()
-    };
-    if let Some(limit) = commit_limit {
-        snapshot_options.commit_limit = limit.clamp(50, 5000);
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        history::load_snapshot(&repo_path, snapshot_options)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+    let options = snapshot_options(&state.lock().persisted.preferences, commit_limit);
+    run_blocking(move || history::load_snapshot(&repo_path, options)).await
 }
 
 #[tauri::command]
 pub async fn load_commit_details(
-    state: State<'_, AppState>,
-    profile_id: String,
     repo_path: String,
     commit_hash: String,
 ) -> Result<CommitDetails, String> {
-    let _ = state;
-    let _ = profile_id;
-    tauri::async_runtime::spawn_blocking(move || {
-        history::load_commit_details(&repo_path, &commit_hash)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+    run_blocking(move || history::load_commit_details(&repo_path, &commit_hash)).await
 }
 
 #[tauri::command]
 pub async fn load_commit_file_diff(
-    state: State<'_, AppState>,
-    profile_id: String,
     repo_path: String,
     commit_hash: String,
     file_path: String,
+    old_path: Option<String>,
 ) -> Result<String, String> {
-    let _ = state;
-    let _ = profile_id;
-    tauri::async_runtime::spawn_blocking(move || {
-        history::load_commit_file_diff(&repo_path, &commit_hash, &file_path)
+    run_blocking(move || {
+        history::load_commit_file_diff(&repo_path, &commit_hash, &file_path, old_path.as_deref())
     })
     .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn load_working_tree_file_diff(
-    state: State<'_, AppState>,
-    profile_id: String,
     repo_path: String,
     file_path: String,
     staged: bool,
     untracked: bool,
 ) -> Result<String, String> {
-    let _ = state;
-    let _ = profile_id;
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking(move || {
         history::load_working_tree_file_diff(&repo_path, &file_path, staged, untracked)
     })
     .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-pub async fn resolve_conflict_side(
-    state: State<'_, AppState>,
-    profile_id: String,
+pub async fn load_conflict_file(
     repo_path: String,
     file_path: String,
-    side: String,
-) -> Result<RepoSnapshot, String> {
-    let side = match side.as_str() {
-        "ours" => ConflictSide::Ours,
-        "theirs" => ConflictSide::Theirs,
-        _ => return Err(format!("Unknown conflict side {side}")),
-    };
-
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            staging::resolve_conflict_side(
-                &repo_path,
-                &identity,
-                &file_path,
-                side,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
-    .await
+) -> Result<ConflictFile, String> {
+    run_blocking(move || staging::load_conflict_file(&repo_path, &file_path)).await
 }
 
 #[tauri::command]
@@ -290,22 +190,11 @@ pub async fn fetch_repo(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        |identity, repo_path, preferences| {
-            utils::fetch(
-                &repo_path,
-                &identity,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-                preferences.auto_prune,
-            )
-        },
-    )
+    run_remote_action(state, profile_id, repo_path, commit_limit, |repo| {
+        utils::fetch(&repo.path, &repo.identity, repo.options, repo.preferences.auto_prune)
+    })
     .await
 }
 
@@ -314,21 +203,11 @@ pub async fn push_repo(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        |identity, repo_path, preferences| {
-            utils::push(
-                &repo_path,
-                &identity,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_remote_action(state, profile_id, repo_path, commit_limit, |repo| {
+        utils::push(&repo.path, &repo.identity, repo.options)
+    })
     .await
 }
 
@@ -337,22 +216,11 @@ pub async fn pull_repo(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        |identity, repo_path, preferences| {
-            utils::pull(
-                &repo_path,
-                &identity,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-                preferences.auto_prune,
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, |repo| {
+        utils::pull(&repo.path, &repo.identity, repo.options, repo.preferences.auto_prune, repo.preferences.pull_strategy, repo.preferences.auto_stash)
+    })
     .await
 }
 
@@ -361,96 +229,54 @@ pub async fn stage_all_changes(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        |identity, repo_path, preferences| {
-            staging::stage_all(
-                &repo_path,
-                &identity,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, |repo| {
+        staging::stage_all(&repo.path, &repo.identity, repo.options)
+    })
     .await
 }
 
 #[tauri::command]
-pub async fn stage_file_change(
+pub async fn stage_paths_changes(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
-    file_path: String,
+    commit_limit: Option<usize>,
+    file_paths: Vec<String>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            staging::stage_file(
-                &repo_path,
-                &identity,
-                &file_path,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        staging::stage_paths(&repo.path, &repo.identity, &file_paths, repo.options)
+    })
     .await
 }
 
 #[tauri::command]
-pub async fn unstage_file_change(
+pub async fn unstage_paths_changes(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
-    file_path: String,
+    commit_limit: Option<usize>,
+    file_paths: Vec<String>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            staging::unstage_file(
-                &repo_path,
-                &identity,
-                &file_path,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        staging::unstage_paths(&repo.path, &repo.identity, &file_paths, repo.options)
+    })
     .await
 }
 
 #[tauri::command]
-pub async fn discard_path_change(
+pub async fn discard_paths_changes(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
-    file_path: String,
+    commit_limit: Option<usize>,
+    file_paths: Vec<String>,
+    staged: bool,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            staging::discard_path(
-                &repo_path,
-                &identity,
-                &file_path,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        staging::discard_paths(&repo.path, &repo.identity, &file_paths, staged, repo.options)
+    })
     .await
 }
 
@@ -459,23 +285,12 @@ pub async fn ignore_path_change(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
     file_path: String,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            staging::ignore_path(
-                &repo_path,
-                &identity,
-                &file_path,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        staging::ignore_path(&repo.path, &file_path, repo.options)
+    })
     .await
 }
 
@@ -484,21 +299,11 @@ pub async fn stash_changes(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        |identity, repo_path, preferences| {
-            staging::stash(
-                &repo_path,
-                &identity,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, |repo| {
+        staging::stash(&repo.path, &repo.identity, repo.options)
+    })
     .await
 }
 
@@ -507,21 +312,11 @@ pub async fn pop_stash(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        |identity, repo_path, preferences| {
-            staging::pop_stash(
-                &repo_path,
-                &identity,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, |repo| {
+        staging::pop_stash(&repo.path, &repo.identity, repo.options)
+    })
     .await
 }
 
@@ -530,23 +325,12 @@ pub async fn checkout_branch(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
     branch_name: String,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            branching::checkout_branch(
-                &repo_path,
-                &identity,
-                &branch_name,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        branching::checkout_branch(&repo.path, &repo.identity, &branch_name, repo.options)
+    })
     .await
 }
 
@@ -555,23 +339,12 @@ pub async fn checkout_commit(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
     commit_hash: String,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            branching::checkout_commit(
-                &repo_path,
-                &identity,
-                &commit_hash,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        branching::checkout_commit(&repo.path, &repo.identity, &commit_hash, repo.options)
+    })
     .await
 }
 
@@ -580,25 +353,28 @@ pub async fn create_branch(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
     branch_name: String,
     start_point: Option<String>,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            branching::create_branch(
-                &repo_path,
-                &identity,
-                &branch_name,
-                start_point.as_deref(),
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        branching::create_branch(&repo.path, &repo.identity, &branch_name, start_point.as_deref(), repo.options)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_branch(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_limit: Option<usize>,
+    branch_name: String,
+    force: bool,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        branching::delete_branch(&repo.path, &repo.identity, &branch_name, force, repo.options)
+    })
     .await
 }
 
@@ -607,101 +383,209 @@ pub async fn commit_changes(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
     summary: String,
     description: String,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            commit::commit(
-                &repo_path,
-                &identity,
-                &summary,
-                &description,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        commit::commit(&repo.path, &repo.identity, &summary, &description, repo.options)
+    })
     .await
 }
 
 #[tauri::command]
-pub async fn load_conflict_file(
+pub async fn undo_last_commit(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
-    file_path: String,
-) -> Result<ConflictFile, String> {
-    let _ = state;
-    let _ = profile_id;
-    tauri::async_runtime::spawn_blocking(move || {
-        staging::load_conflict_file(&repo_path, &file_path)
+    commit_limit: Option<usize>,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, commit_limit, |repo| {
+        branching::undo_last_commit(&repo.path, &repo.identity, repo.options)
     })
     .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+pub async fn cherry_pick_commit(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_limit: Option<usize>,
+    commit_hash: String,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        operations::cherry_pick(&repo.path, &repo.identity, &commit_hash, repo.options)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn revert_commit(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_limit: Option<usize>,
+    commit_hash: String,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        operations::revert(&repo.path, &repo.identity, &commit_hash, repo.options)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn abort_operation(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_limit: Option<usize>,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, commit_limit, |repo| {
+        operations::abort_operation(&repo.path, &repo.identity, repo.options)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn continue_operation(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_limit: Option<usize>,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, commit_limit, |repo| {
+        operations::continue_operation(&repo.path, &repo.identity, repo.options)
+    })
+    .await
+}
+
+// Each argument is a named field of the message from the UI.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn save_conflict_resolution(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
+    commit_limit: Option<usize>,
     file_path: String,
     resolved_content: String,
     stage_after: bool,
+    fingerprint: String,
 ) -> Result<RepoSnapshot, String> {
-    run_repo_action(
-        state,
-        profile_id,
-        repo_path,
-        move |identity, repo_path, preferences| {
-            staging::save_conflict_resolution(
-                &repo_path,
-                &identity,
-                &file_path,
-                &resolved_content,
-                stage_after,
-                SnapshotOptions {
-                    commit_limit: preferences.graph_commit_limit,
-                },
-            )
-        },
-    )
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        staging::save_conflict_resolution(&repo.path, &repo.identity, &staging::Resolution { file_path: &file_path, content: &resolved_content, fingerprint: &fingerprint, stage: stage_after }, repo.options)
+    })
     .await
 }
 
+#[tauri::command]
+pub async fn resolve_conflict_side(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_limit: Option<usize>,
+    file_path: String,
+    side: ConflictSide,
+) -> Result<RepoSnapshot, String> {
+    run_repo_action(state, profile_id, repo_path, commit_limit, move |repo| {
+        staging::resolve_conflict_side(&repo.path, &repo.identity, &file_path, side, repo.options)
+    })
+    .await
+}
+
+struct RepoContext {
+    path: String,
+    identity: GitIdentity,
+    preferences: AppPreferences,
+    options: SnapshotOptions,
+}
+
+fn snapshot_options(preferences: &AppPreferences, commit_limit: Option<usize>) -> SnapshotOptions {
+    SnapshotOptions {
+        commit_limit: commit_limit.unwrap_or(preferences.graph_commit_limit),
+    }
+}
+
+fn repo_context(
+    state: &AppState,
+    profile_id: &str,
+    path: String,
+    commit_limit: Option<usize>,
+) -> Result<RepoContext, String> {
+    let store = state.lock();
+    let preferences = store.persisted.preferences.clone();
+    Ok(RepoContext {
+        path,
+        identity: store
+            .identity_for_profile(profile_id)
+            .map_err(display_error)?,
+        options: snapshot_options(&preferences, commit_limit),
+        preferences,
+    })
+}
+
+/// Runs an action that changes the index or working tree. Only one runs at a
+/// time per repository.
 async fn run_repo_action<F>(
     state: State<'_, AppState>,
     profile_id: String,
     repo_path: String,
-    operation: F,
+    commit_limit: Option<usize>,
+    action: F,
 ) -> Result<RepoSnapshot, String>
 where
-    F: FnOnce(GitIdentity, String, AppPreferences) -> Result<RepoSnapshot> + Send + 'static,
+    F: FnOnce(&RepoContext) -> Result<RepoSnapshot> + Send + 'static,
 {
-    let (identity, preferences) = {
-        let store = state
-            .store
-            .lock()
-            .map_err(|_| "State lock poisoned".to_owned())?;
-        (
-            store
-                .identity_for_profile(&profile_id)
-                .map_err(|error| error.to_string())?,
-            store.persisted.preferences.clone(),
-        )
-    };
-
-    tauri::async_runtime::spawn_blocking(move || {
-        utils::sync_repo_identity(&repo_path, &identity)?;
-        operation(identity, repo_path, preferences)
+    let context = repo_context(&state, &profile_id, repo_path, commit_limit)?;
+    let lock = state.repo_lock(&context.path);
+    run_blocking(move || {
+        let _guard = lock_unpoisoned(&lock);
+        utils::adopt_identity(&context.path, &context.identity)?;
+        action(&context)
     })
     .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+}
+
+/// Runs an action that only talks to a remote and updates refs. These can take
+/// minutes and must not block staging or committing meanwhile.
+async fn run_remote_action<F>(
+    state: State<'_, AppState>,
+    profile_id: String,
+    repo_path: String,
+    commit_limit: Option<usize>,
+    action: F,
+) -> Result<RepoSnapshot, String>
+where
+    F: FnOnce(&RepoContext) -> Result<RepoSnapshot> + Send + 'static,
+{
+    let context = repo_context(&state, &profile_id, repo_path, commit_limit)?;
+    run_blocking(move || action(&context)).await
+}
+
+async fn run_blocking<T, F>(task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .unwrap_or_else(|error| Err(anyhow!("The operation stopped unexpectedly: {error}")))
+        .map_err(display_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_repositories_stay_inside_the_chosen_folder() {
+        let parent = std::env::temp_dir();
+        let parent = parent.to_str().unwrap();
+        assert!(new_repo_path(parent, " my-repo ").unwrap().ends_with("my-repo"));
+        for name in ["", ".", "..", "../x", "a/b", "/etc"] {
+            assert!(new_repo_path(parent, name).is_err(), "{name:?}");
+        }
+        assert!(new_repo_path("relative", "x").is_err());
+    }
 }

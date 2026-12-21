@@ -1,0 +1,840 @@
+/* Layers: menus 60, modals 70, progress 80, toasts 90, startup 100. Native
+   dialogs sit in the browser's top layer, above all of them. */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 55%);
+}
+
+.modalCard {
+  width: min(400px, 100%);
+  max-height: 100%;
+  padding: 18px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: var(--radius-l);
+  outline: 0;
+  color: var(--ink);
+  background: var(--raised);
+  box-shadow: var(--float-shadow);
+}
+
+.modalCard form {
+  display: grid;
+  gap: 14px;
+}
+
+.modalCard form > p {
+  margin-top: -8px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+dialog.modalCard {
+  width: min(380px, calc(100vw - 48px));
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.modalActions .button {
+  min-width: 72px;
+}
+
+.formField {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--text-m);
+}
+
+.formField .field {
+  color: var(--ink);
+  font-size: var(--text-l);
+}
+
+.folderField {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.folderField .button {
+  min-height: 30px;
+}
+
+.selectField {
+  display: grid;
+  align-items: center;
+}
+
+.selectField > * {
+  grid-area: 1 / 1;
+}
+
+.selectField .field {
+  appearance: none;
+  padding-right: 28px;
+}
+
+.selectField svg {
+  justify-self: end;
+  margin-right: 8px;
+  pointer-events: none;
+}
+
+/* Startup and long operations */
+.startupScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 24px;
+  background: var(--canvas);
+}
+
+.startupScreen .progressLine {
+  width: 120px;
+  animation: appear 200ms 600ms both;
+}
+
+.loadingScreen {
+  z-index: 80;
+}
+
+.loadingScreen .modalCard {
+  display: grid;
+  gap: 14px;
+  width: 280px;
+}
+
+.startupScreen,
+.loadingScreen {
+  transition: opacity 150ms ease-out;
+}
+
+.startupScreen.isLeaving,
+.loadingScreen.isLeaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.progressLine {
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--selected);
+}
+
+.progressLine::after {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: var(--green);
+  animation: progress 1200ms ease-in-out infinite;
+  content: "";
+}
+
+@keyframes progress {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(286%);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* New tab */
+.hub {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  min-height: 0;
+  margin: 0 auto;
+  padding: clamp(12px, 7vh, 72px) 20px 24px;
+}
+
+/* The app icon without its tile: inverted, the light tile turns black and
+   blending drops it, which leaves the pale hydra on the canvas. */
+.hydra {
+  flex: none;
+  align-self: center;
+  filter: invert(1) hue-rotate(180deg) contrast(1.5);
+  mix-blend-mode: lighten;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.hub .hydra {
+  margin-bottom: 14px;
+}
+
+.monogram {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 20%, transparent);
+  font-size: var(--text-s);
+  font-weight: 600;
+}
+
+.hub .search {
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+}
+
+/* It has the focus from the start, so the caret is signal enough. */
+.hub .search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.hubRecents {
+  min-height: 0;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.hubRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+}
+
+.hubRow:hover {
+  background: var(--hover);
+}
+
+.hubRow[aria-selected="true"] {
+  background: var(--selected);
+}
+
+.hubRow svg {
+  width: 20px;
+  height: 15px;
+  color: var(--ink-3);
+}
+
+.hubName {
+  flex: 1 0 auto;
+  max-width: 60%;
+}
+
+.hubPath,
+.hubKeys {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+}
+
+.hubEmpty {
+  padding: 7px 10px;
+  color: var(--ink-3);
+}
+
+.hubActions {
+  flex: none;
+}
+
+.hubRecents + .hubActions {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.welcome,
+.crashScreen {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  height: 100%;
+  padding: 24px 24px 80px;
+  text-align: center;
+}
+
+.welcome h1 {
+  font-size: var(--text-xl);
+}
+
+.crashScreen {
+  gap: 14px;
+}
+
+.crashScreen p {
+  margin-top: -10px;
+  color: var(--ink-2);
+}
+
+.crashScreen pre {
+  max-width: min(560px, 100%);
+  max-height: 40vh;
+  overflow: auto;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Toasts */
+.toasts {
+  position: fixed;
+  bottom: 16px;
+  /* Centered, because the corners hold the commit button and the branches. */
+  left: 50%;
+  z-index: 90;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 28px);
+  pointer-events: none;
+}
+
+.toast {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  gap: 0 9px;
+  max-width: 100%;
+  padding: 7px 7px 7px 12px;
+  border-radius: var(--radius-l);
+  background: var(--raised);
+  box-shadow: var(--float-shadow);
+  pointer-events: auto;
+  transition: opacity 140ms ease-in, transform 140ms ease-in;
+  animation: toastIn 180ms ease-out;
+}
+
+.toast.error {
+  width: 400px;
+}
+
+.toast.isLeaving {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.toast > svg {
+  margin-top: 4px;
+  color: var(--info);
+}
+
+.toast.success > svg {
+  color: var(--green);
+}
+
+.toast.error > svg {
+  color: var(--del);
+}
+
+.toast p {
+  max-width: 340px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.toast pre {
+  grid-column: 2;
+  max-height: calc(8 * 17px);
+  margin: 2px 0 5px;
+  overflow-y: auto;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  line-height: 17px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Merge resolver: three columns that scroll as one file */
+.modalBackdrop:has(> .merge) {
+  padding: 0;
+}
+
+.merge {
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  outline: 0;
+  background: var(--canvas);
+}
+
+.mergeHeader {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--chrome);
+}
+
+/* The sheet covers the title bar, so it leaves room for the window controls. */
+:root[data-platform="mac"] .mergeHeader {
+  padding-left: 88px;
+}
+
+.mergeHeader h2 {
+  flex: 0 1 auto;
+}
+
+.mergeHeader .button {
+  min-height: 26px;
+}
+
+.mergeHeader .button + .button {
+  margin-left: 4px;
+}
+
+.mergeFolder {
+  flex: 1 1 0;
+  margin-left: 6px;
+  color: var(--ink-3);
+}
+
+/* One segment per conflict; many of them share the same width. */
+.mergeProgress {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 60px;
+  max-width: 200px;
+  margin-left: 12px;
+}
+
+.mergeProgress button {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+}
+
+.mergeProgress button::before {
+  display: block;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  transition: background 250ms ease-out;
+  content: "";
+}
+
+.mergeProgress button.isActive::before,
+.mergeProgress button:hover::before {
+  background: var(--ink-2);
+}
+
+.mergeProgress button.isResolved::before {
+  background: var(--green);
+}
+
+.mergeProgress button.isResolved.isActive::before,
+.mergeProgress button.isResolved:hover::before {
+  background: color-mix(in srgb, var(--green), var(--ink) 35%);
+}
+
+.mergeCount {
+  flex: none;
+  margin: 0 4px 0 8px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.mergeCount.isDone {
+  color: var(--green);
+}
+
+.mergeHeader .primary {
+  transition: opacity 250ms ease-out;
+}
+
+.mergeView {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  min-height: 0;
+}
+
+.mergeScroller {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.mergeFlow {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.mergeRow {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr) 44px minmax(0, 1fr);
+}
+
+.mergeGutter {
+  position: relative;
+  background: var(--chrome);
+}
+
+/* Each side has a color, and everything that comes from it wears that color. */
+.mergeRow .ours,
+.mergeRow .theirs {
+  --side: var(--lane-1);
+  --fill: 15%;
+  --edge: color-mix(in srgb, var(--side) 45%, transparent);
+}
+
+.mergeRow .theirs {
+  --side: var(--lane-2);
+}
+
+.mergeConflict.isActive .ours,
+.mergeConflict.isActive .theirs {
+  --edge: var(--side);
+}
+
+.mergeRow .isUsed {
+  --fill: 30%;
+}
+
+.mergeRow .isRejected,
+.mergeConflict.isActive .isRejected {
+  --fill: 0%;
+  --edge: color-mix(in srgb, var(--side) 32%, transparent);
+  color: var(--ink-3);
+}
+
+.mergeLabels {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 28px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  background: var(--canvas);
+  line-height: 27px;
+}
+
+.mergeLabels > :not(.mergeGutter) {
+  padding-left: var(--code-start);
+}
+
+.mergeLabels .ours,
+.mergeLabels .theirs {
+  color: var(--side);
+}
+
+.mergeRest {
+  flex: 1 0 64px;
+}
+
+/* One text metric for all columns and the text area, or lines drift apart. */
+.mergeFlow {
+  --number: calc(var(--digits) * 7.3px);
+  --code-start: calc(var(--number) + 24px);
+}
+
+.mergeFlow pre,
+.mergeEditor textarea {
+  margin: 0;
+  font: 400 var(--text-m) / 19px var(--mono);
+  tab-size: var(--diff-tab-width, 4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mergeLine,
+.mergeEditor textarea,
+.mergeNothing {
+  padding: 0 10px 0 var(--code-start);
+}
+
+.mergeLine {
+  position: relative;
+  display: block;
+}
+
+.mergeLine::before {
+  position: absolute;
+  left: 10px;
+  width: var(--number);
+  color: var(--ink-3);
+  text-align: right;
+  opacity: 0.7;
+  content: attr(data-line);
+}
+
+.mergeLine mark {
+  border-radius: 2px;
+  color: inherit;
+  background: color-mix(in srgb, var(--side) 38%, transparent);
+}
+
+.mergeContext > div:not(.mergeGutter) {
+  opacity: 0.6;
+}
+
+.mergeConflict {
+  outline: 0;
+}
+
+.mergeSide {
+  align-self: start;
+  margin-top: 28px;
+  background: color-mix(in srgb, var(--side) var(--fill), transparent);
+  box-shadow: inset 0 1px var(--edge), inset 0 -1px var(--edge);
+  transition: background 200ms ease-out;
+}
+
+.mergeSide.isRejected pre {
+  opacity: 0.5;
+}
+
+.mergeSide.isRejected mark {
+  background: none;
+}
+
+.mergeGutter > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.ribbonFill {
+  fill: color-mix(in srgb, var(--side) var(--fill), transparent);
+  transition: fill 200ms ease-out;
+}
+
+.isUsed .ribbonFill {
+  animation: ribbonSettle 450ms ease-out;
+}
+
+.ribbonEdge {
+  fill: none;
+  stroke: var(--edge);
+}
+
+@keyframes ribbonSettle {
+  30% {
+    fill: color-mix(in srgb, var(--side) 80%, transparent);
+  }
+}
+
+/* The arrow sits on the ribbon; its label uses the free strip above the side. */
+.mergeUse {
+  position: sticky;
+  z-index: 2;
+  top: 31px;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  height: 22px;
+  margin: 3px 0 0 6px;
+  border-radius: 5px;
+  color: var(--side);
+}
+
+.mergeGutter.ours {
+  direction: rtl;
+}
+
+.mergeGutter.ours .mergeUse {
+  margin: 3px 6px 0 0;
+  direction: ltr;
+}
+
+/* Opaque and clear of the ribbon: in a tall conflict it scrolls over the code. */
+.mergeUse span {
+  margin: 0 16px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--canvas);
+}
+
+.mergeGutter.ours .mergeUse span {
+  margin-left: 0;
+}
+
+.mergeGutter.theirs .mergeUse span {
+  margin-right: 0;
+}
+
+.mergeUse svg {
+  box-sizing: content-box;
+  padding: 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--side) 28%, var(--canvas));
+}
+
+.isActive .mergeUse svg,
+.mergeUse:hover svg {
+  color: var(--canvas);
+  background: var(--side);
+}
+
+.mergeUse:hover {
+  color: var(--ink);
+}
+
+.mergeResult {
+  align-self: start;
+  background: var(--raised);
+  transition: background 250ms ease-out;
+}
+
+.isResolved .mergeResult {
+  background: color-mix(in srgb, var(--green) 17%, var(--canvas));
+}
+
+.mergeTools {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 6px 0 calc(var(--code-start) - 8px);
+}
+
+.mergeTools .button {
+  min-height: 22px;
+  padding: 0 8px;
+}
+
+.mergeTools .button[aria-pressed="true"] {
+  color: var(--green);
+}
+
+.mergeReset {
+  margin-left: auto;
+}
+
+.mergeEditor {
+  display: grid;
+}
+
+.mergeEditor > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+/* Not decided yet: the text shown is only Git's starting point. */
+.mergeConflict:not(.isResolved) .mergeEditor:not(:focus-within) pre {
+  opacity: 0.6;
+}
+
+.mergeEditor .ours {
+  box-shadow: inset 3px 0 var(--side);
+}
+
+.mergeEditor .theirs {
+  box-shadow: inset -3px 0 var(--side);
+}
+
+/* Its text is transparent: the colored copy underneath is what you read. */
+.mergeEditor textarea {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  overflow: hidden;
+  color: transparent;
+  background: none;
+  caret-color: var(--ink);
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.mergeEditor textarea:focus {
+  outline: 1px solid var(--green);
+  outline-offset: -1px;
+}
+
+.mergeBase {
+  padding: 5px 0;
+  border-top: 1px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.mergeNothing {
+  color: var(--ink-3);
+  line-height: 19px;
+}
+
+.mergeMap {
+  position: relative;
+  border-left: 1px solid var(--line);
+  background: var(--chrome);
+}
+
+.mergeMapWindow {
+  position: absolute;
+  inset-inline: 0;
+  background: var(--selected);
+  pointer-events: none;
+}
+
+.mergeMap button {
+  position: absolute;
+  inset-inline: 3px;
+  min-height: 4px;
+  border-radius: 2px;
+  background: var(--ink-3);
+  transition: background 250ms ease-out;
+}
+
+.mergeMap button.isActive {
+  background: var(--ink);
+}
+
+.mergeMap button.isResolved {
+  background: var(--green);
+}
+
+.mergeMap button:hover {
+  inset-inline: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressLine::after {
+    width: 100%;
+    animation-name: appear;
+    animation-duration: 3s !important;
+    animation-direction: alternate;
+  }
+}

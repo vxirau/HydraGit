@@ -1,11 +1,17 @@
 import type {
   GitHost,
+  IntegrationInput,
   IntegrationProvider,
   Profile,
-  ProviderIntegration,
 } from "../../types";
 
-export type SettingsSection = "general" | "profiles" | "ssh" | "integrations" | "import";
+export type SettingsSection = "general" | "git" | "profiles" | "import" | "reset";
+
+/** Lets a page with an unsaved form ask before the user leaves it. */
+export interface LeaveGuard {
+  useDirty: (dirty: boolean) => void;
+  leave: (action: () => void) => void;
+}
 
 export const hostLabels: Record<GitHost, string> = {
   GitHub: "GitHub",
@@ -68,20 +74,36 @@ export function defaultIntegrationBaseUrl(provider: IntegrationProvider) {
   }
 }
 
-export function createEmptyIntegration(provider: IntegrationProvider): ProviderIntegration {
+export function isConnected(profile: Profile, provider: IntegrationProvider) {
+  return profile.integrations.some((item) => item.provider === provider && item.connected);
+}
+
+export function savedIntegration(profile: Profile, provider: IntegrationProvider): IntegrationInput {
+  const saved = profile.integrations.find((item) => item.provider === provider);
   return {
     provider,
-    connected: false,
-    base_url: defaultIntegrationBaseUrl(provider),
-    account_label: "",
-    username: "",
-    access_token: "",
+    base_url: saved?.base_url || defaultIntegrationBaseUrl(provider),
+    account_label: saved?.account_label ?? "",
+    username: saved?.username ?? "",
+    access_token: saved?.access_token ?? "",
   };
 }
 
-export function resolveIntegration(profile: Profile, provider: IntegrationProvider): ProviderIntegration {
+export function canSaveIntegration(draft: IntegrationInput) {
   return (
-    profile.integrations.find((integration) => integration.provider === provider) ??
-    createEmptyIntegration(provider)
+    (draft.account_label.trim() !== "" || draft.username.trim() !== "") &&
+    draft.access_token.trim() !== "" &&
+    (!requiresCustomBaseUrl(draft.provider) || draft.base_url.trim() !== "")
   );
+}
+
+/** For flat form values that are always built with the same key order. */
+export function isSame<T extends object>(a: T, b: T) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function trimmed<T extends object>(input: T): T {
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]),
+  ) as T;
 }

@@ -8,4 +8,7 @@ pub use profile::{
     UpdateProfileInput, UpdateProfileSshInput, default_integrations,
 };
 pub use repo::RepoTab;
-pub use state::{AppPreferences, PersistedState, UpdatePreferencesInput};
+pub use state::{
+    AppPreferences, DateFormat, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, PersistedState, PullStrategy,
+    UpdatePreferencesInput,
+};

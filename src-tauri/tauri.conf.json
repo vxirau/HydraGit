@@ -1,11 +1,10 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HydraGit",
-  "version": "0.1.0",
   "identifier": "com.victorxirauguardans.hydragit",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:4317",
+    "devUrl": "http://127.0.0.1:4317",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
@@ -13,16 +12,35 @@
     "windows": [
       {
         "title": "HydraGit",
-        "width": 1640,
-        "height": 980,
-        "minWidth": 1280,
-        "minHeight": 820,
+        "backgroundColor": "#161719",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 600,
         "resizable": true,
-        "maximized": true
+        "maximized": false,
+        "dragDropEnabled": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 22
+        },
+        "center": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost",
+        "img-src": "'self' data: blob: https://www.gravatar.com",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      }
     }
   },
   "bundle": {
@@ -32,6 +50,28 @@
       "icons/icon.icns",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "category": "DeveloperTool",
+    "shortDescription": "A free, open-source Git client",
+    "copyright": "© 2026 Victor Xirau Guardans",
+    "license": "MIT",
+    "publisher": "Victor Xirau Guardans",
+    "homepage": "https://github.com/vxirau/HydraGit",
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "git"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "git"
+        ]
+      }
+    }
   }
 }

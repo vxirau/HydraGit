@@ -1,24 +1,21 @@
-import type { GitHost, ProfileInput } from "../../types";
+import { ChevronsUpDown } from "lucide-react";
+import type { InputHTMLAttributes, ReactNode } from "react";
+import type { ConflictFile, GitHost, ProfileInput } from "../../types";
 import { MergeResolverModal } from "../git/MergeResolverModal";
-import type { ConflictFile } from "../../types";
+import { Modal } from "../shared/Modal";
+import { LoadingTransition } from "./LoadingTransition";
 
 const hostLabels: Record<GitHost, string> = {
   GitHub: "GitHub",
   GitLab: "GitLab",
   SelfHostedGitLab: "Self-hosted GitLab",
-  GenericGit: "Generic Git",
+  GenericGit: "Other",
 };
-
-interface RepoLoadingOverlayState {
-  title: string;
-  detail: string;
-}
 
 interface AppOverlaysProps {
   showProfileModal: boolean;
   showCloneModal: boolean;
   showCreateModal: boolean;
-  showAboutModal: boolean;
   profileForm: ProfileInput;
   cloneUrl: string;
   cloneParent: string;
@@ -26,12 +23,13 @@ interface AppOverlaysProps {
   createParent: string;
   createFolderName: string;
   savingProfiles: boolean;
-  repoLoadingOverlay: RepoLoadingOverlayState | null;
+  repoLoadingOverlay: { title: string; detail: string } | null;
   activeConflict: ConflictFile | null;
+  rebasing: boolean;
+  savingConflict: boolean;
   onCloseProfileModal: () => void;
   onCloseCloneModal: () => void;
   onCloseCreateModal: () => void;
-  onCloseAboutModal: () => void;
   onProfileFormChange: (input: ProfileInput) => void;
   onCloneUrlChange: (value: string) => void;
   onCloneParentChange: (value: string) => void;
@@ -44,299 +42,151 @@ interface AppOverlaysProps {
   onCloneRepository: () => void;
   onCreateRepository: () => void;
   onCloseConflict: () => void;
-  onSaveConflictDraft: () => void;
+  onSaveConflictDraft: (unresolved: ReadonlySet<number>) => void;
   onMarkConflictResolved: () => void;
   onApplyConflictChoice: (index: number, mode: "ours" | "theirs" | "both") => void;
   onUpdateConflictResult: (index: number, nextValue: string) => void;
 }
 
-export function AppOverlays({
-  showProfileModal,
-  showCloneModal,
-  showCreateModal,
-  showAboutModal,
-  profileForm,
-  cloneUrl,
-  cloneParent,
-  cloneFolderName,
-  createParent,
-  createFolderName,
-  savingProfiles,
-  repoLoadingOverlay,
-  activeConflict,
-  onCloseProfileModal,
-  onCloseCloneModal,
-  onCloseCreateModal,
-  onCloseAboutModal,
-  onProfileFormChange,
-  onCloneUrlChange,
-  onCloneParentChange,
-  onCloneFolderNameChange,
-  onCreateParentChange,
-  onCreateFolderNameChange,
-  onChooseCloneParent,
-  onChooseCreateParent,
-  onCreateProfile,
-  onCloneRepository,
-  onCreateRepository,
-  onCloseConflict,
-  onSaveConflictDraft,
-  onMarkConflictResolved,
-  onApplyConflictChoice,
-  onUpdateConflictResult,
-}: AppOverlaysProps) {
+export function AppOverlays(props: AppOverlaysProps) {
+  const { profileForm, activeConflict, repoLoadingOverlay } = props;
+  const editProfile = (patch: Partial<ProfileInput>) => props.onProfileFormChange({ ...profileForm, ...patch });
+
   return (
     <>
-      {showProfileModal ? (
-        <div className="modalBackdrop" onClick={onCloseProfileModal}>
-          <div className="modalCard" onClick={(event) => event.stopPropagation()}>
-            <h3>Create profile</h3>
-            <p>Profiles isolate Git identity, SSH behavior, and their own repository tab sessions.</p>
-            <div className="fieldGrid">
-              <label>
-                <span>Profile name</span>
-                <input
-                  value={profileForm.name}
-                  onChange={(event) =>
-                    onProfileFormChange({ ...profileForm, name: event.target.value })
-                  }
-                />
-              </label>
-              <label>
-                <span>Provider</span>
-                <select
-                  value={profileForm.host}
-                  onChange={(event) =>
-                    onProfileFormChange({
-                      ...profileForm,
-                      host: event.target.value as GitHost,
-                    })
-                  }
-                >
-                  {Object.entries(hostLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {profileForm.host === "SelfHostedGitLab" || profileForm.host === "GenericGit" ? (
-                <label className="fieldSpan">
-                  <span>Host domain</span>
-                  <input
-                    value={profileForm.host_domain}
-                    onChange={(event) =>
-                      onProfileFormChange({
-                        ...profileForm,
-                        host_domain: event.target.value,
-                      })
-                    }
-                  />
-                </label>
-              ) : null}
-              <label>
-                <span>Author name</span>
-                <input
-                  value={profileForm.author_name}
-                  onChange={(event) =>
-                    onProfileFormChange({
-                      ...profileForm,
-                      author_name: event.target.value,
-                    })
-                  }
-                />
-              </label>
-              <label>
-                <span>Author email</span>
-                <input
-                  value={profileForm.author_email}
-                  onChange={(event) =>
-                    onProfileFormChange({
-                      ...profileForm,
-                      author_email: event.target.value,
-                    })
-                  }
-                />
-              </label>
-              <label className="fieldSpan">
-                <span>SSH command override</span>
-                <input
-                  value={profileForm.ssh_command}
-                  onChange={(event) =>
-                    onProfileFormChange({
-                      ...profileForm,
-                      ssh_command: event.target.value,
-                    })
-                  }
-                  placeholder="Advanced override: custom GIT_SSH_COMMAND"
-                />
-              </label>
-            </div>
-            <div className="modalActions">
-              <button className="secondaryButton" onClick={onCloseProfileModal}>
-                Cancel
-              </button>
-              <button className="primaryButton" disabled={savingProfiles} onClick={onCreateProfile}>
-                Create Profile
-              </button>
-            </div>
-          </div>
-        </div>
+      {props.showProfileModal ? (
+        <FormModal
+          title="New profile"
+          submitLabel="Create profile"
+          disabled={props.savingProfiles || !profileForm.name.trim()}
+          onClose={props.onCloseProfileModal}
+          onSubmit={props.onCreateProfile}
+        >
+          <TextField label="Name" value={profileForm.name} onValue={(name) => editProfile({ name })} />
+          <TextField label="Author name" value={profileForm.author_name}
+            onValue={(author_name) => editProfile({ author_name })} />
+          <TextField label="Author email" type="email" value={profileForm.author_email}
+            onValue={(author_email) => editProfile({ author_email })} />
+          <label className="formField">
+            Host
+            <span className="selectField">
+              <select className="field" value={profileForm.host}
+                onChange={(event) => editProfile({ host: event.target.value as GitHost })}>
+                {Object.entries(hostLabels).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+              <ChevronsUpDown size={14} />
+            </span>
+          </label>
+          {profileForm.host === "SelfHostedGitLab" || profileForm.host === "GenericGit" ? (
+            <TextField label="Domain" value={profileForm.host_domain} placeholder="git.example.com"
+              onValue={(host_domain) => editProfile({ host_domain })} />
+          ) : null}
+        </FormModal>
       ) : null}
 
-      {showCloneModal ? (
-        <div className="modalBackdrop" onClick={onCloseCloneModal}>
-          <div className="modalCard" onClick={(event) => event.stopPropagation()}>
-            <h3>Clone repository</h3>
-            <p>Clone directly into the active profile and open the new repo as a tab.</p>
-            <div className="fieldGrid">
-              <label className="fieldSpan">
-                <span>Remote URL</span>
-                <input
-                  value={cloneUrl}
-                  onChange={(event) => onCloneUrlChange(event.target.value)}
-                  placeholder="git@github.com:org/repo.git"
-                />
-              </label>
-              <label className="fieldSpan">
-                <span>Destination parent folder</span>
-                <div className="inlineField">
-                  <input value={cloneParent} onChange={(event) => onCloneParentChange(event.target.value)} />
-                  <button className="secondaryButton" onClick={onChooseCloneParent}>
-                    Choose
-                  </button>
-                </div>
-              </label>
-              <label className="fieldSpan">
-                <span>Repository folder name</span>
-                <input
-                  value={cloneFolderName}
-                  onChange={(event) => onCloneFolderNameChange(event.target.value)}
-                />
-              </label>
-            </div>
-            <div className="modalActions">
-              <button className="secondaryButton" onClick={onCloseCloneModal}>
-                Cancel
-              </button>
-              <button className="primaryButton" onClick={onCloneRepository}>
-                Clone Into Profile
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* The progress panel takes the form's place. If cloning fails the form
+          comes back as it was, since its values live in the parent. */}
+      {props.showCloneModal && !repoLoadingOverlay ? (
+        <FormModal
+          title="Clone repository"
+          submitLabel="Clone"
+          disabled={!props.cloneUrl.trim() || !props.cloneParent.trim() || !props.cloneFolderName.trim()}
+          onClose={props.onCloseCloneModal}
+          onSubmit={props.onCloneRepository}
+        >
+          <TextField label="URL" value={props.cloneUrl} onValue={props.onCloneUrlChange}
+            placeholder="git@github.com:org/repo.git" />
+          <FolderField value={props.cloneParent} onValue={props.onCloneParentChange}
+            onChoose={props.onChooseCloneParent} />
+          <TextField label="Folder name" value={props.cloneFolderName} onValue={props.onCloneFolderNameChange} />
+        </FormModal>
       ) : null}
 
-      {showCreateModal ? (
-        <div className="modalBackdrop" onClick={onCloseCreateModal}>
-          <div className="modalCard" onClick={(event) => event.stopPropagation()}>
-            <h3>Create repository</h3>
-            <p>Create a fresh Git repository and open it as a new tab in the active profile.</p>
-            <div className="fieldGrid">
-              <label className="fieldSpan">
-                <span>Destination parent folder</span>
-                <div className="inlineField">
-                  <input value={createParent} onChange={(event) => onCreateParentChange(event.target.value)} />
-                  <button className="secondaryButton" onClick={onChooseCreateParent}>
-                    Choose
-                  </button>
-                </div>
-              </label>
-              <label className="fieldSpan">
-                <span>Repository folder name</span>
-                <input
-                  value={createFolderName}
-                  onChange={(event) => onCreateFolderNameChange(event.target.value)}
-                  placeholder="my-new-repo"
-                />
-              </label>
-            </div>
-            <div className="modalActions">
-              <button className="secondaryButton" onClick={onCloseCreateModal}>
-                Cancel
-              </button>
-              <button className="primaryButton" onClick={onCreateRepository}>
-                Create Repository
-              </button>
-            </div>
-          </div>
-        </div>
+      {props.showCreateModal && !repoLoadingOverlay ? (
+        <FormModal
+          title="New repository"
+          submitLabel="Create repository"
+          disabled={!props.createParent.trim() || !props.createFolderName.trim()}
+          onClose={props.onCloseCreateModal}
+          onSubmit={props.onCreateRepository}
+        >
+          <TextField label="Name" value={props.createFolderName} onValue={props.onCreateFolderNameChange} />
+          <FolderField value={props.createParent} onValue={props.onCreateParentChange}
+            onChoose={props.onChooseCreateParent} />
+        </FormModal>
       ) : null}
 
       {activeConflict ? (
         <MergeResolverModal
+          key={activeConflict.path}
           conflict={activeConflict}
-          onClose={onCloseConflict}
-          onSaveDraft={onSaveConflictDraft}
-          onMarkResolved={onMarkConflictResolved}
-          onApplyChoice={onApplyConflictChoice}
-          onUpdateResult={onUpdateConflictResult}
+          rebasing={props.rebasing}
+          saving={props.savingConflict}
+          onClose={props.onCloseConflict}
+          onSaveDraft={props.onSaveConflictDraft}
+          onMarkResolved={props.onMarkConflictResolved}
+          onApplyChoice={props.onApplyConflictChoice}
+          onUpdateResult={props.onUpdateConflictResult}
         />
       ) : null}
 
-      {repoLoadingOverlay ? (
-        <div className="loadingOverlay">
-          <div className="loadingOverlayCard">
-            <div className="loadingOverlayMark" aria-hidden="true">
-              <div className="loadingLogoAura" />
-              <div className="loadingGraphOrbit loadingGraphOrbitOne">
-                <span />
-              </div>
-              <div className="loadingGraphOrbit loadingGraphOrbitTwo">
-                <span />
-              </div>
-              <div className="loadingGraphOrbit loadingGraphOrbitThree">
-                <span />
-              </div>
-              <img src="/hydragit.png" alt="" className="loadingOverlayLogo" />
-            </div>
-            <div className="loadingProgressRail" aria-hidden="true">
-              <span />
-            </div>
-            <h2>{repoLoadingOverlay.title}</h2>
-            <p>{repoLoadingOverlay.detail}</p>
-          </div>
-        </div>
-      ) : null}
-
-      {showAboutModal ? (
-        <div className="modalBackdrop" onClick={onCloseAboutModal}>
-          <div className="aboutCard" onClick={(event) => event.stopPropagation()}>
-            <button className="aboutClose" onClick={onCloseAboutModal}>
-              <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" /></svg>
-            </button>
-            <div className="aboutLogoWrap">
-              <div className="aboutLogoGlow" />
-              <img src="/hydragit.png" alt="HydraGit" className="aboutLogo" />
-            </div>
-            <h2 className="aboutTitle">HydraGit</h2>
-            <p className="aboutTagline">Multi-profile native Git workstation</p>
-            <div className="aboutVersion">v0.1.0</div>
-            <div className="aboutDivider" />
-            <div className="aboutMeta">
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">Author</span>
-                <span className="aboutMetaValue">Victor Xirau Guardans</span>
-              </div>
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">Organization</span>
-                <span className="aboutMetaValue">Project K</span>
-              </div>
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">Built with</span>
-                <span className="aboutMetaValue">Tauri + React + Rust</span>
-              </div>
-              <div className="aboutMetaRow">
-                <span className="aboutMetaLabel">License</span>
-                <span className="aboutMetaValue">Proprietary</span>
-              </div>
-            </div>
-            <div className="aboutFooter">
-              <span>&copy; {new Date().getFullYear()} Project K. All rights reserved.</span>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <LoadingTransition content={repoLoadingOverlay} />
     </>
+  );
+}
+
+function FormModal({ title, submitLabel, disabled, onClose, onSubmit, children }: {
+  title: string;
+  submitLabel: string;
+  disabled: boolean;
+  onClose: () => void;
+  onSubmit: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Modal label={title} className="modalCard" onClose={onClose}>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!disabled) onSubmit();
+        }}
+      >
+        <h2>{title}</h2>
+        {children}
+        <div className="modalActions">
+          <button className="button" type="button" onClick={onClose}>Cancel</button>
+          <button className="button primary" type="submit" disabled={disabled}>{submitLabel}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function TextField({ label, onValue, ...input }: {
+  label: string;
+  onValue: (value: string) => void;
+} & InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="formField">
+      {label}
+      <input className="field" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off"
+        {...input} onChange={(event) => onValue(event.target.value)} />
+    </label>
+  );
+}
+
+function FolderField({ value, onValue, onChoose }: {
+  value: string;
+  onValue: (value: string) => void;
+  onChoose: () => void;
+}) {
+  return (
+    <div className="folderField">
+      <TextField label="Location" value={value} onValue={onValue} />
+      <button className="button" type="button" onClick={onChoose}>Choose…</button>
+    </div>
   );
 }

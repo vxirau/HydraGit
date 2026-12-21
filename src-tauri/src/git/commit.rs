@@ -1,8 +1,12 @@
+use super::runner::{git_command, run_command_with_input};
+use super::staging::unmerged_entries;
 use crate::git::{GitIdentity, RepoSnapshot, SnapshotOptions};
-use anyhow::{Context, Result, anyhow};
-use git2::{Repository, Signature};
+use anyhow::{Context, Result, bail};
+use git2::{Repository, RepositoryState};
 use std::fs;
 
+/// Commits through the `git` executable so hooks, commit signing, and merge
+/// bookkeeping behave exactly as they do in a terminal.
 pub fn commit(
     path: &str,
     identity: &GitIdentity,
@@ -12,67 +16,39 @@ pub fn commit(
 ) -> Result<RepoSnapshot> {
     let summary = summary.trim();
     if summary.is_empty() {
-        return Err(anyhow!("Commit summary is required"));
+        bail!("Commit summary is required");
     }
 
     let repo = Repository::open(path)?;
-    let mut index = repo.index()?;
-    let tree_id = index.write_tree()?;
-    let tree = repo.find_tree(tree_id)?;
+    if repo.head_detached().unwrap_or(false) {
+        bail!("Cannot commit while HEAD is detached");
+    }
+    if !unmerged_entries(path)?.is_empty() {
+        bail!("Resolve and stage all conflicted files before committing");
+    }
+    if !matches!(
+        repo.state(),
+        RepositoryState::Clean | RepositoryState::Merge
+    ) {
+        bail!("Another Git operation is in progress. Continue or abort it before creating a commit.");
+    }
 
-    // Get parent commit (HEAD) - we need to keep it alive for the reference
-    let head_commit = match repo.head() {
-        Ok(head) => {
-            let commit_id = head.target().ok_or_else(|| anyhow!("No HEAD target"))?;
-            Some(repo.find_commit(commit_id)?)
-        }
-        Err(_) => None, // Initial commit has no parents
-    };
-
-    let message = if description.trim().is_empty() {
+    let description = description.trim();
+    let message = if description.is_empty() {
         summary.to_owned()
     } else {
-        format!("{}\n\n{}", summary, description)
+        format!("{summary}\n\n{description}")
     };
 
-    let repo_signature = repo.signature()?;
-    let resolved_author_name = if identity.author_name.trim().is_empty() {
-        repo_signature.name().unwrap_or_default().trim()
-    } else {
-        identity.author_name.trim()
-    };
-    let resolved_author_email = if identity.author_email.trim().is_empty() {
-        repo_signature.email().unwrap_or_default().trim()
-    } else {
-        identity.author_email.trim()
-    };
-
-    let author = Signature::now(resolved_author_name, resolved_author_email)?;
-    let committer = author.clone();
-
-    // Create the commit with parent references
-    let parent_refs: Vec<&git2::Commit> = match &head_commit {
-        Some(commit) => vec![commit],
-        None => vec![],
-    };
-
-    repo.commit(
-        Some("HEAD"),
-        &author,
-        &committer,
-        &message,
-        &tree,
-        &parent_refs,
-    )?;
+    let mut command = git_command(Some(path), identity);
+    // `whitespace` keeps lines starting with `#`, which are often issue numbers.
+    command.args(["commit", "--cleanup=whitespace", "--file=-"]);
+    run_command_with_input(command, message.as_bytes()).context("Commit failed")?;
 
     super::history::load_snapshot(path, options)
 }
 
-pub fn init_repo(
-    destination: &str,
-    _identity: &GitIdentity,
-    default_branch_name: &str,
-) -> Result<()> {
+pub fn init_repo(destination: &str, default_branch_name: &str) -> Result<()> {
     fs::create_dir_all(destination)
         .with_context(|| format!("Unable to create repository directory {destination}"))?;
     let mut opts = git2::RepositoryInitOptions::new();

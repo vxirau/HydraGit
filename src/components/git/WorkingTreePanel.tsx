@@ -1,630 +1,309 @@
-import { useEffect, useMemo, useState } from "react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from "react";
+import { revealLabel } from "../../lib/platform";
 import type { FileChange } from "../../types";
+import { useDialogs } from "../shared/Dialogs";
+import { ChangeStats, fileCount, sumChanges } from "./ChangeStats";
+import type { SelectedWorkingTreeFile } from "./ChangesSidebar";
+import { ContextMenu, menuPoint, type MenuPoint } from "./ContextMenu";
+import { FileList, moveBetweenRows } from "./FileList";
+import { splitPath, type FileRow, type FileViewMode } from "./fileTree";
 
-export type WorkingTreeViewMode = "path" | "tree";
+export type Side = "unstaged" | "staged";
+export type ClosedFolders = Record<Side, ReadonlySet<string>>;
 
 interface WorkingTreePanelProps {
-  title: string;
-  files: FileChange[];
-  actionLabel: string;
-  emptyLabel: string;
-  viewMode: WorkingTreeViewMode;
-  selectedFilePath?: string | null;
-  onViewModeChange: (mode: WorkingTreeViewMode) => void;
-  onSelectFile?: (file: FileChange) => void;
-  onActionAll?: () => void;
-  onActionFile: (filePath: string) => void;
-  onActionPaths?: (filePaths: string[]) => void;
-  onDiscardPaths: (filePaths: string[]) => void;
+  files: Record<Side, FileChange[]>;
+  viewMode: FileViewMode;
+  closedFolders: ClosedFolders;
+  onClosedFoldersChange: (closed: ClosedFolders) => void;
+  selectedFile: SelectedWorkingTreeFile | null;
+  onSelectFile: (file: SelectedWorkingTreeFile) => void;
+  onStageAll: () => void;
+  onStagePaths: (filePaths: string[]) => void;
+  onUnstagePaths: (filePaths: string[]) => void;
+  onDiscardPaths: (filePaths: string[], staged: boolean) => void;
   onIgnorePath: (filePath: string) => void;
+  onRevealFile: (filePath: string) => void;
+  busy: boolean;
+  confirmDiscard: boolean;
 }
 
-interface ContextMenuState {
-  x: number;
-  y: number;
-  node: TreeNode;
-}
+const fileDragType = "application/x-hydragit-files";
+const labels = {
+  unstaged: { title: "Unstaged", action: "Stage", all: "Stage all", empty: "No unstaged changes" },
+  staged: { title: "Staged", action: "Unstage", all: "Unstage all", empty: "Nothing staged yet" },
+} as const;
 
-interface TreeNode {
-  id: string;
-  name: string;
-  path: string;
-  kind: "directory" | "file" | "submodule";
-  children: TreeNode[];
-  change?: FileChange;
-  fileCount: number;
-  statusSummary: string;
-}
+// Outlives the panel, which is gone while a commit is shown.
+let sessionSplit = 0.5;
 
+/** What is left out of the next commit, and below it what goes in. */
 export function WorkingTreePanel({
-  title,
   files,
-  actionLabel,
-  emptyLabel,
   viewMode,
-  selectedFilePath,
-  onViewModeChange,
+  closedFolders,
+  onClosedFoldersChange,
+  selectedFile,
   onSelectFile,
-  onActionAll,
-  onActionFile,
-  onActionPaths,
+  onStageAll,
+  onStagePaths,
+  onUnstagePaths,
   onDiscardPaths,
   onIgnorePath,
+  onRevealFile,
+  busy,
+  confirmDiscard,
 }: WorkingTreePanelProps) {
-  const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({});
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const { confirm } = useDialogs();
+  const { staged, unstaged } = files;
+  const [folded, setFolded] = useState<Record<Side, boolean>>({ unstaged: false, staged: false });
+  const [split, setSplit] = useState(sessionSplit);
+  const [picked, setPicked] = useState<{ side: Side; paths: ReadonlySet<string> } | null>(null);
+  const [menu, setMenu] = useState<{ at: MenuPoint; side: Side; row: FileRow<FileChange> } | null>(null);
+  const [drag, setDrag] = useState<{ from: Side; paths: string[] } | null>(null);
+  const [overTarget, setOverTarget] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const nextFocusRef = useRef<{ side: Side; key?: string } | null>(null);
 
-  const tree = useMemo(() => buildTree(files), [files]);
-  const canExpandAll = tree.length > 0;
-
-  useEffect(() => {
-    if (!contextMenu) {
-      return undefined;
+  // Several picked files, or else the one whose diff is open.
+  const selection = useMemo(() => {
+    const pickedIn = (side: Side) =>
+      files[side].filter((file) => picked?.side === side && picked.paths.has(file.path)).map((file) => file.path);
+    const result = { unstaged: new Set(pickedIn("unstaged")), staged: new Set(pickedIn("staged")) };
+    if (selectedFile && result.unstaged.size + result.staged.size === 0) {
+      result[selectedFile.staged ? "staged" : "unstaged"].add(selectedFile.path);
     }
+    return result;
+  }, [files, picked, selectedFile]);
 
-    const close = () => setContextMenu(null);
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        close();
+  // Staging removes the focused row. Continue on its neighbour, so a run of
+  // files can be staged with Space alone.
+  useEffect(() => {
+    const target = nextFocusRef.current;
+    const panel = panelRef.current;
+    if (!target || !panel) return;
+    nextFocusRef.current = null;
+    if (panel.contains(document.activeElement)) return;
+    const rows = rowsOf(target.side);
+    (rows.find((row) => row.dataset.row === target.key) ?? rows[0] ?? panel.querySelector<HTMLElement>("[data-row]"))?.focus();
+  }, [staged, unstaged]);
+
+  const moveRef = useRef(move);
+  moveRef.current = move;
+  useEffect(() => {
+    if (!drag) return undefined;
+    const isOver = (event: Event) =>
+      event.target instanceof Element && event.target.closest(`[data-side="${otherSide(drag.from)}"]`) !== null;
+    const handleOver = (event: globalThis.DragEvent) => {
+      const over = isOver(event);
+      if (over && event.dataTransfer) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
       }
+      setOverTarget(over);
     };
-
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", handleEscape);
-    window.addEventListener("resize", close);
+    const end = () => {
+      setDrag(null);
+      setOverTarget(false);
+    };
+    const handleDrop = (event: globalThis.DragEvent) => {
+      if (isOver(event)) {
+        event.preventDefault();
+        moveRef.current(drag.from, drag.paths);
+      }
+      end();
+    };
+    window.addEventListener("dragover", handleOver);
+    window.addEventListener("drop", handleDrop);
+    window.addEventListener("dragend", end);
     return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", handleEscape);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("dragover", handleOver);
+      window.removeEventListener("drop", handleDrop);
+      window.removeEventListener("dragend", end);
     };
-  }, [contextMenu]);
+  }, [drag]);
 
-  function toggleNode(path: string) {
-    setExpandedPaths((current) => ({
-      ...current,
-      [path]: !current[path],
-    }));
+  function rowsOf(side: Side) {
+    return [...(panelRef.current?.querySelectorAll<HTMLElement>(`[data-side="${side}"] [data-row]`) ?? [])];
   }
 
-  function setAllExpanded(expanded: boolean) {
-    const next: Record<string, boolean> = {};
-    walkNodes(tree, (node) => {
-      if (node.kind === "directory") {
-        next[node.path] = expanded;
-      }
-    });
-    setExpandedPaths(next);
+  /** Acting on one of several picked rows acts on all of them. */
+  function targetsOf(side: Side, row: FileRow<FileChange>) {
+    const paths = row.files.map((file) => file.path);
+    return paths.every((path) => selection[side].has(path)) ? [...selection[side]] : paths;
   }
 
-  return (
-    <div className="panelSection workingTreePanel">
-      <div className="panelSectionHeader workingTreeHeader">
-        <div className="workingTreeHeaderMeta">
-          <div className="sectionTitle">
-            {title} ({files.length})
-          </div>
-          {viewMode === "tree" ? (
-            <button
-              className="workingTreeExpandToggle"
-              type="button"
-              onClick={() => setAllExpanded(true)}
-              disabled={!canExpandAll}
-            >
-              Expand All
-            </button>
-          ) : null}
-        </div>
+  function move(from: Side, paths: string[]) {
+    if (busy || paths.length === 0) return;
+    if (panelRef.current?.contains(document.activeElement)) {
+      const rows = rowsOf(from);
+      const moving = new Set(paths.map((path) => `file:${path}`));
+      const stays = (row: HTMLElement) => row.dataset.row?.startsWith("file:") && !moving.has(row.dataset.row);
+      const index = rows.findIndex((row) => row.closest("li")?.contains(document.activeElement));
+      const next = rows.slice(index + 1).find(stays) ?? rows.slice(0, Math.max(index, 0)).reverse().find(stays);
+      nextFocusRef.current = { side: from, key: next?.dataset.row };
+    }
+    setPicked(null);
+    (from === "unstaged" ? onStagePaths : onUnstagePaths)(paths);
+  }
 
-        <div className="workingTreeHeaderActions">
-          <div className="workingTreeViewToggle" role="tablist" aria-label={`${title} view mode`}>
-            <button
-              className={viewMode === "path" ? "isActive" : ""}
-              type="button"
-              onClick={() => onViewModeChange("path")}
-            >
-              Path
-            </button>
-            <button
-              className={viewMode === "tree" ? "isActive" : ""}
-              type="button"
-              onClick={() => onViewModeChange("tree")}
-            >
-              Tree
-            </button>
-          </div>
-          {onActionAll ? (
-            <button
-              className="secondaryButton sidebarActionButton"
-              onClick={onActionAll}
-              disabled={files.length === 0}
-            >
-              {actionLabel} All
-            </button>
-          ) : null}
-        </div>
-      </div>
+  async function discard(side: Side, paths: string[]) {
+    const target = paths.length === 1 ? splitPath(paths[0]).name : fileCount(paths.length);
+    if (confirmDiscard) {
+      const confirmed = await confirm({
+        title: `Discard changes in ${target}?`,
+        message: "This cannot be undone. New files are deleted.",
+        confirmLabel: "Discard changes",
+        destructive: true,
+      });
+      if (!confirmed) return;
+    }
+    setPicked(null);
+    onDiscardPaths(paths, side === "staged");
+  }
 
-      {files.length === 0 ? (
-        <div className="emptyList">{emptyLabel}</div>
-      ) : viewMode === "path" ? (
-        <div className="changeList">
-          {files.map((change) => (
-            <div
-              key={change.path}
-              className={`changeRow workingTreePathRow ${selectedFilePath === change.path ? "isSelected" : ""}`}
-              role={onSelectFile ? "button" : undefined}
-              tabIndex={onSelectFile ? 0 : undefined}
-              onClick={() => onSelectFile?.(change)}
-              onKeyDown={(event) => {
-                if (!onSelectFile || (event.key !== "Enter" && event.key !== " ")) {
-                  return;
-                }
-                event.preventDefault();
-                onSelectFile(change);
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                setContextMenu({
-                  x: event.clientX,
-                  y: event.clientY,
-                  node: {
-                    id: change.path,
-                    name: basename(change.path),
-                    path: change.path,
-                    kind: change.kind === "submodule" ? "submodule" : change.kind === "directory" ? "directory" : "file",
-                    children: [],
-                    change,
-                    fileCount: 1,
-                    statusSummary: change.status,
-                  },
-                });
-              }}
-            >
-              <div className="changeMeta">
-                <strong title={change.path}>{basename(change.path)}</strong>
-                <span className="changePath">{change.path}</span>
-                <span className="workingTreeRowMeta">
-                  <span className="workingTreeNodeIcon isLeaf">
-                    <NodeIcon nodeKind={change.kind} />
-                  </span>
-                  <span className={`changeStatusBadge ${statusClassName(change.status)}`}>
-                    {change.status}
-                  </span>
-                </span>
-              </div>
-              <button
-                className="secondaryButton sidebarActionButton"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onActionFile(change.path);
+  function startDrag(event: DragEvent<HTMLElement>, side: Side, row: FileRow<FileChange>) {
+    const paths = targetsOf(side, row);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(fileDragType, side);
+    event.dataTransfer.setData("text/plain", paths.join("\n"));
+    // WebKit cancels the drag if the DOM mutates during dragstart, so the
+    // re-rendering state update must wait one frame.
+    requestAnimationFrame(() => setDrag({ from: side, paths }));
+  }
+
+  function changeSplit(value: number) {
+    sessionSplit = Math.min(0.85, Math.max(0.15, value));
+    setSplit(sessionSplit);
+  }
+
+  function dragDivider(event: PointerEvent<HTMLElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const panel = panelRef.current?.getBoundingClientRect();
+    if (panel) changeSplit((event.clientY - panel.top) / panel.height);
+  }
+
+  function list(side: Side) {
+    const { title, action, all, empty } = labels[side];
+    const open = !folded[side];
+    const isTarget = drag !== null && drag.from !== side;
+    const share = side === "unstaged" ? split : 1 - split;
+
+    return (
+      <section
+        className={["stageList", open ? "" : "isFolded", isTarget && overTarget ? "isDropTarget" : ""].filter(Boolean).join(" ")}
+        style={open ? { flexGrow: share } : undefined}
+        aria-label={title}
+        data-side={side}
+      >
+        <div className="groupHeader">
+          <button className="groupToggle" type="button" aria-expanded={open}
+            onClick={() => setFolded((current) => ({ ...current, [side]: open }))}>
+            <ChevronRight size={14} className={`foldIcon ${open ? "isOpen" : ""}`} />
+            <span className="groupTitle">{title}</span>
+            <span className="groupCount">{files[side].length}</span>
+          </button>
+          <ChangeStats {...sumChanges(files[side])} />
+          <button
+            className="button compact"
+            type="button"
+            disabled={busy || files[side].length === 0}
+            onClick={side === "unstaged" ? onStageAll : () => move(side, staged.map((file) => file.path))}
+          >
+            {all}
+          </button>
+        </div>
+        {open ? (
+          <div className="paneScroll">
+            {files[side].length === 0 ? <p className="paneNote">{empty}</p> : (
+              <FileList
+                files={files[side]}
+                viewMode={viewMode}
+                closedFolders={closedFolders[side]}
+                onClosedFoldersChange={(closed) => onClosedFoldersChange({ ...closedFolders, [side]: closed })}
+                openPath={selectedFile?.staged === (side === "staged") ? selectedFile.path : null}
+                selection={selection[side]}
+                onOpen={(file) => onSelectFile({ path: file.path, status: file.status, staged: side === "staged" })}
+                actions={{
+                  label: action,
+                  busy,
+                  onPick: (paths) => setPicked({ side, paths }),
+                  onRun: (row) => move(side, targetsOf(side, row)),
+                  onContextMenu: (event, row) => setMenu({ at: menuPoint(event), side, row }),
+                  onDragStart: (event, row) => startDrag(event, side, row),
                 }}
-              >
-                {actionLabel}
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="workingTreeTree">
-          {tree.map((node) => (
-            <TreeRow
-              key={node.id}
-              node={node}
-              depth={0}
-              expandedPaths={expandedPaths}
-              onToggleNode={toggleNode}
-             onActionFile={onActionFile}
-              onActionPaths={onActionPaths}
-              onDiscardPaths={onDiscardPaths}
-              onIgnorePath={onIgnorePath}
-              selectedFilePath={selectedFilePath}
-              onSelectFile={onSelectFile}
-              actionLabel={actionLabel}
-              onOpenContextMenu={(event, nextNode) => {
-                event.preventDefault();
-                setContextMenu({
-                  x: event.clientX,
-                  y: event.clientY,
-                  node: nextNode,
-                });
-              }}
-            />
-          ))}
-        </div>
-      )}
+              />
+            )}
+          </div>
+        ) : null}
+      </section>
+    );
+  }
 
-      {contextMenu ? (
-        <div
-          className="commitContextMenu workingTreeContextMenu"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          {contextMenu.node.kind === "file" ? (
-            <button
-              type="button"
-              className="commitContextMenuItem"
-              onClick={() => {
-                onActionFile(contextMenu.node.path);
-                setContextMenu(null);
-              }}
-            >
-              {actionLabel} file
-            </button>
-          ) : contextMenu.node.kind === "submodule" ? (
-            <button
-              type="button"
-              className="commitContextMenuItem"
-              onClick={() => {
-                onActionFile(contextMenu.node.path);
-                setContextMenu(null);
-              }}
-            >
-              {actionLabel} submodule
-            </button>
-          ) : onActionPaths ? (
-            <button
-              type="button"
-              className="commitContextMenuItem"
-              onClick={() => {
-                onActionPaths(collectActionPaths(contextMenu.node));
-                setContextMenu(null);
-              }}
-            >
-              {actionLabel} folder
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="commitContextMenuItem"
-              onClick={() => {
-                toggleNode(contextMenu.node.path);
-                setContextMenu(null);
-              }}
-            >
-              {expandedPaths[contextMenu.node.path] ? "Collapse folder" : "Expand folder"}
-            </button>
-          )}
-          <div className="commitContextMenuDivider" />
-          <button
-            type="button"
-            className="commitContextMenuItem"
-            onClick={() => {
-              const paths = collectActionPaths(contextMenu.node);
-              if (window.confirm(`Discard changes for ${paths.length === 1 ? paths[0] : `${paths.length} paths`}?`)) {
-                onDiscardPaths(paths);
-              }
-              setContextMenu(null);
-            }}
-          >
-            Discard changes
-          </button>
-          <button
-            type="button"
-            className="commitContextMenuItem"
-            onClick={() => {
-              onIgnorePath(contextMenu.node.path);
-              setContextMenu(null);
-            }}
-          >
-            Add to .gitignore
-          </button>
-          <div className="commitContextMenuDivider" />
-          <button
-            type="button"
-            className="commitContextMenuItem"
-            onClick={() => {
-              void navigator.clipboard.writeText(contextMenu.node.path);
-              setContextMenu(null);
-            }}
-          >
-            Copy path
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function TreeRow({
-  node,
-  depth,
-  expandedPaths,
-  onToggleNode,
-  onActionFile,
-  onActionPaths,
-  onDiscardPaths,
-  onIgnorePath,
-  selectedFilePath,
-  onSelectFile,
-  actionLabel,
-  onOpenContextMenu,
-}: {
-  node: TreeNode;
-  depth: number;
-  expandedPaths: Record<string, boolean>;
-  onToggleNode: (path: string) => void;
-  onActionFile: (filePath: string) => void;
-  onActionPaths?: (filePaths: string[]) => void;
-  onDiscardPaths: (filePaths: string[]) => void;
-  onIgnorePath: (filePath: string) => void;
-  selectedFilePath?: string | null;
-  onSelectFile?: (file: FileChange) => void;
-  actionLabel: string;
-  onOpenContextMenu: (event: ReactMouseEvent<HTMLDivElement>, node: TreeNode) => void;
-}) {
-  const isExpanded = expandedPaths[node.path] ?? depth === 0;
-  const isDirectory = node.kind === "directory";
-  const isSelectableFile = !isDirectory && node.change;
-  const fileCountLabel = isDirectory
-    ? `${node.fileCount} ${node.fileCount === 1 ? "file" : "files"}`
-    : null;
+  function menuGroups(side: Side, row: FileRow<FileChange>) {
+    const paths = targetsOf(side, row);
+    const several = paths.length > row.files.length;
+    const what = several ? fileCount(paths.length) : row.isFolder ? "folder" : row.files[0].kind;
+    const copied = several ? paths.join("\n") : row.path;
+    return [
+      [{ label: `${labels[side].action} ${what}`, disabled: busy, run: () => move(side, paths) }],
+      [
+        {
+          label: `Discard changes${confirmDiscard ? "…" : ""}`,
+          disabled: busy,
+          danger: true,
+          run: () => void discard(side, paths),
+        },
+        ...(several ? [] : [{ label: "Add to .gitignore", disabled: busy, run: () => onIgnorePath(row.path) }]),
+      ],
+      [
+        {
+          label: several ? "Copy paths" : "Copy path",
+          run: () => void navigator.clipboard.writeText(copied).catch(() => undefined),
+        },
+        ...(several ? [] : [{ label: revealLabel, run: () => onRevealFile(row.path) }]),
+      ],
+    ];
+  }
 
   return (
     <>
       <div
-        className={`workingTreeTreeRow ${isDirectory ? "isDirectory" : "isFile"} ${!isDirectory && selectedFilePath === node.path ? "isSelected" : ""}`}
-        style={{ paddingLeft: `${depth * 0.85 + 0.35}rem` }}
-        role={isSelectableFile && onSelectFile ? "button" : undefined}
-        tabIndex={isSelectableFile && onSelectFile ? 0 : undefined}
-        onClick={() => {
-          if (!isDirectory && node.change) {
-            onSelectFile?.(node.change);
-          }
-        }}
-        onKeyDown={(event) => {
-          if (isDirectory || !node.change || !onSelectFile || (event.key !== "Enter" && event.key !== " ")) {
-            return;
-          }
-          event.preventDefault();
-          onSelectFile(node.change);
-        }}
-        onContextMenu={(event) => onOpenContextMenu(event, node)}
+        ref={panelRef}
+        className={`stageLists ${drag ? "isDragging" : ""}`}
+        aria-busy={busy}
+        onKeyDown={moveBetweenRows}
       >
-        {isDirectory ? (
-          <button
-            className="workingTreeTreeToggle"
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleNode(node.path);
+        {list("unstaged")}
+        {folded.unstaged || folded.staged ? null : (
+          <div
+            className="stageDivider"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize the lists"
+            aria-valuemin={15}
+            aria-valuemax={85}
+            aria-valuenow={Math.round(split * 100)}
+            tabIndex={0}
+            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+            onPointerMove={dragDivider}
+            onDoubleClick={() => changeSplit(0.5)}
+            onKeyDown={(event) => {
+              const step = { ArrowDown: 0.05, ArrowUp: -0.05 }[event.key];
+              if (!step) return;
+              event.preventDefault();
+              changeSplit(split + step);
             }}
-            aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
-          >
-            <TreeDisclosureIcon isExpanded={isExpanded} />
-          </button>
-        ) : (
-          <span className="workingTreeTreeSpacer" />
+          />
         )}
-        <span className="workingTreeNodeIcon">
-          {isDirectory ? <FolderIcon isExpanded={isExpanded} /> : <NodeIcon nodeKind={node.kind} />}
-        </span>
-        <span className={`workingTreeTreeName ${isDirectory ? "" : "isLeaf"}`}>{node.name}</span>
-        <span className="workingTreeTreeStatus">
-          {fileCountLabel ? <span className="workingTreeTreeCount">{fileCountLabel}</span> : null}
-          {node.statusSummary ? <span>{node.statusSummary}</span> : null}
-        </span>
-        {!isDirectory ? (
-          <button
-            className="secondaryButton sidebarActionButton workingTreeInlineAction"
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onActionFile(node.path);
-            }}
-          >
-            {actionLabel}
-          </button>
-        ) : onActionPaths ? (
-          <button
-            className="secondaryButton sidebarActionButton workingTreeInlineAction"
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onActionPaths(collectActionPaths(node));
-            }}
-          >
-            {actionLabel}
-          </button>
-        ) : null}
+        {list("staged")}
       </div>
-
-      {isDirectory && isExpanded
-        ? node.children.map((child) => (
-            <TreeRow
-              key={child.id}
-              node={child}
-              depth={depth + 1}
-              expandedPaths={expandedPaths}
-              onToggleNode={onToggleNode}
-              onActionFile={onActionFile}
-              onActionPaths={onActionPaths}
-              onDiscardPaths={onDiscardPaths}
-              onIgnorePath={onIgnorePath}
-              selectedFilePath={selectedFilePath}
-              onSelectFile={onSelectFile}
-              actionLabel={actionLabel}
-              onOpenContextMenu={onOpenContextMenu}
-            />
-          ))
-        : null}
+      {menu ? <ContextMenu at={menu.at} groups={menuGroups(menu.side, menu.row)} onClose={() => setMenu(null)} /> : null}
     </>
   );
 }
 
-function buildTree(files: FileChange[]): TreeNode[] {
-  const root: TreeNode[] = [];
-
-  for (const change of files) {
-    const segments = change.path.split("/").filter(Boolean);
-    let currentLevel = root;
-    let currentPath = "";
-
-    segments.forEach((segment, index) => {
-      currentPath = currentPath ? `${currentPath}/${segment}` : segment;
-      const isLeaf = index === segments.length - 1;
-      const nodeKind = isLeaf ? change.kind : "directory";
-      let existing = currentLevel.find((node) => node.name === segment);
-
-      if (!existing) {
-        existing = {
-          id: `${nodeKind}:${currentPath}`,
-          name: segment,
-          path: currentPath,
-          kind: nodeKind,
-          children: [],
-          change: isLeaf ? change : undefined,
-          fileCount: isLeaf ? 1 : 0,
-          statusSummary: isLeaf ? change.status : "",
-        };
-        currentLevel.push(existing);
-      }
-
-      if (isLeaf) {
-        existing.change = change;
-        existing.statusSummary = change.status;
-      }
-
-      currentLevel = existing.children;
-    });
-  }
-
-  return root
-    .map(annotateNode)
-    .sort(compareNodes);
-}
-
-function annotateNode(node: TreeNode): TreeNode {
-  if (node.kind === "file") {
-    return node;
-  }
-
-  const children = node.children.map(annotateNode).sort(compareNodes);
-  return {
-    ...node,
-    children,
-    fileCount: children.length === 0 && node.change ? 1 : countLeafFiles(children),
-    statusSummary: children.length === 0 && node.change ? node.change.status : summarizeChildren(children),
-  };
-}
-
-function countLeafFiles(children: TreeNode[]) {
-  let count = 0;
-  walkNodes(children, (node) => {
-    if (node.kind !== "directory") {
-      count += 1;
-    }
-  });
-  return count;
-}
-
-function summarizeChildren(children: TreeNode[]) {
-  const counts = new Map<string, number>();
-  walkNodes(children, (node) => {
-    if (node.kind !== "directory" && node.change) {
-      counts.set(node.change.status, (counts.get(node.change.status) ?? 0) + 1);
-    }
-  });
-
-  return Array.from(counts.entries())
-    .sort((left, right) => right[1] - left[1])
-    .slice(0, 3)
-    .map(([status, count]) => `${count} ${status.toLowerCase()}`)
-    .join(" · ");
-}
-
-function collectLeafPaths(node: TreeNode) {
-  const paths: string[] = [];
-  walkNodes(node, (entry) => {
-    if (entry.kind !== "directory" || entry.children.length === 0) {
-      paths.push(entry.path);
-    }
-  });
-  return paths;
-}
-
-function collectActionPaths(node: TreeNode) {
-  if (node.change || node.children.length === 0) {
-    return [node.path];
-  }
-  return collectLeafPaths(node);
-}
-
-function walkNodes(nodes: TreeNode[] | TreeNode, visit: (node: TreeNode) => void) {
-  const queue = Array.isArray(nodes) ? nodes : [nodes];
-  for (const node of queue) {
-    visit(node);
-    if (node.children.length > 0) {
-      walkNodes(node.children, visit);
-    }
-  }
-}
-
-function compareNodes(left: TreeNode, right: TreeNode) {
-  if (left.kind !== right.kind) {
-    return left.kind === "directory" ? -1 : 1;
-  }
-  return left.name.localeCompare(right.name);
-}
-
-function basename(path: string) {
-  const parts = path.split("/");
-  return parts[parts.length - 1] || path;
-}
-
-function statusClassName(status: string) {
-  const normalized = status.toLowerCase();
-  if (normalized.includes("add")) return "isAdded";
-  if (normalized.includes("delete")) return "isDeleted";
-  if (normalized.includes("rename")) return "isRenamed";
-  return "isModified";
-}
-
-function FolderIcon({ isExpanded }: { isExpanded: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d={
-          isExpanded
-            ? "M3 7h7l2 2h9v8.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"
-            : "M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"
-        }
-      />
-    </svg>
-  );
-}
-
-function TreeDisclosureIcon({ isExpanded }: { isExpanded: boolean }) {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d={isExpanded ? "M4 6.25 8 10l4-3.75" : "M6.25 4 10 8l-3.75 4"} />
-    </svg>
-  );
-}
-
-function NodeIcon({ nodeKind }: { nodeKind: FileChange["kind"] | TreeNode["kind"] }) {
-  if (nodeKind === "submodule") {
-    return <SubmoduleIcon />;
-  }
-  if (nodeKind === "directory") {
-    return <FolderIcon isExpanded={false} />;
-  }
-  return <FileIcon />;
-}
-
-function FileIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M7 3.5h7l4.5 4.5v11A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Zm6.5 1.8V9H17" />
-    </svg>
-  );
-}
-
-function SubmoduleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 3.25 19.25 7.3v8.1L12 19.75 4.75 15.4V7.3L12 3.25Z" />
-      <path d="M12 11.5 19 7.5M12 11.5 5 7.5M12 11.5v8" />
-    </svg>
-  );
+function otherSide(side: Side): Side {
+  return side === "staged" ? "unstaged" : "staged";
 }

@@ -59,6 +59,10 @@ export interface PersistedState {
   preferences: AppPreferences;
 }
 
+// Values match the Rust serde representation (kebab-case enum variants).
+export type PullStrategy = "merge" | "rebase" | "ff-only";
+export type DateFormat = "relative" | "absolute";
+
 export interface AppPreferences {
   auto_fetch_interval_minutes: number;
   auto_prune: boolean;
@@ -66,7 +70,19 @@ export interface AppPreferences {
   graph_commit_limit: number;
   lazy_load_graph: boolean;
   remember_tabs: boolean;
+  pull_strategy: PullStrategy;
+  auto_stash: boolean;
+  confirm_discard: boolean;
+  date_format: DateFormat;
+  diff_tab_width: number;
+  left_sidebar_width: number;
+  right_sidebar_width: number;
 }
+
+// Mirrors MIN_SIDEBAR_WIDTH / MAX_SIDEBAR_WIDTH in the Rust backend, which
+// clamps these values again on save.
+export const MIN_SIDEBAR_WIDTH = 200;
+export const MAX_SIDEBAR_WIDTH = 640;
 
 export interface RecentRepo {
   name: string;
@@ -86,8 +102,11 @@ export interface ImportPreviewProfile {
   author_name: string;
   author_email: string;
   repo_paths: string[];
-  /** Integration providers with their connection info (provider, base_url, username, access_token) */
-  integrations?: [IntegrationProvider, string, string, string][];
+  /** Integration providers with their connection info (provider, base_url, username) */
+  integrations?: [IntegrationProvider, string, string][];
+  ssh_private_key_path?: string;
+  ssh_public_key_path?: string;
+  use_ssh_agent?: boolean;
 }
 
 export interface ImportPreview {
@@ -112,8 +131,11 @@ export interface ImportSelection {
   author_name: string;
   author_email: string;
   repos: ImportRepoSelection[];
-  /** Integration providers with their connection info (provider, base_url, username, access_token) */
-  integrations?: [IntegrationProvider, string, string, string][];
+  /** Integration providers with their connection info (provider, base_url, username) */
+  integrations?: [IntegrationProvider, string, string][];
+  ssh_private_key_path?: string;
+  ssh_public_key_path?: string;
+  use_ssh_agent?: boolean;
 }
 
 export interface ImportRequest {
@@ -174,10 +196,20 @@ export interface FileChange {
   path: string;
   status: string;
   kind: "file" | "directory" | "submodule";
+  /** Changed lines; null when they cannot be counted, as in binary files. */
+  additions: number | null;
+  deletions: number | null;
+}
+
+export interface WorkingTreeOperation {
+  action: "stage" | "unstage";
+  label: string;
+  detail: string;
 }
 
 export interface CommitFileChange {
   path: string;
+  old_path: string | null;
   status: string;
   additions: number;
   deletions: number;
@@ -199,11 +231,21 @@ export interface CommitDetails {
   deletions: number;
 }
 
+export type RepoOperation = "merge" | "rebase" | "cherry_pick" | "revert" | "other";
+
+export function operationName(operation: RepoOperation | null | undefined) {
+  if (operation === "cherry_pick") return "cherry-pick";
+  return operation && operation !== "other" ? operation : "operation";
+}
+
 export interface RepoSnapshot {
   head_branch: string;
   upstream: string | null;
   ahead: number;
   behind: number;
+  merge_in_progress: boolean;
+  operation: RepoOperation | null;
+  merge_message: string | null;
   branches: BranchInfo[];
   remote_branches: BranchInfo[];
   history: HistoryEntry[];
@@ -256,5 +298,7 @@ export type ConflictChunk = ConflictContextChunk | ConflictMergeChunk;
 
 export interface ConflictFile {
   path: string;
+  /** Sent back when saving, so the backend can notice edits made elsewhere. */
+  fingerprint: string;
   chunks: ConflictChunk[];
 }

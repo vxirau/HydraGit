@@ -1,0 +1,486 @@
+/* Commits over time */
+.activity {
+  position: relative;
+  flex: none;
+  height: 41px;
+  border-bottom: 1px solid var(--line);
+}
+
+.activity svg {
+  display: block;
+}
+
+.activity rect {
+  opacity: 0.22;
+}
+
+.activity rect.isShown {
+  opacity: 0.55;
+}
+
+.activity rect.isHovered {
+  opacity: 1;
+}
+
+.activity rect.activityWindow {
+  fill: var(--hover);
+  opacity: 1;
+}
+
+.activityTip {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  /* Centered on its bar, but never outside the pane. */
+  left: clamp(8px, calc(var(--at) - 135px), calc(100% - 278px));
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 270px;
+  padding: 5px 9px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: var(--float-shadow);
+  color: var(--ink-2);
+  font-size: var(--text-m);
+  pointer-events: none;
+}
+
+.activityTip strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Commit list */
+.commitList {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  container-type: inline-size;
+}
+
+.commitRows {
+  position: relative;
+}
+
+.commitWindow {
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+
+.graphLines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.graphLines path {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.graphLines .isTrunk {
+  stroke-width: 3.5;
+}
+
+.graphLines .graphConnector {
+  stroke-width: 1.5;
+  stroke-opacity: 0.55;
+}
+
+.graphLines .graphUncommitted {
+  stroke-dasharray: 4 4;
+}
+
+/* The row reaches under the graph, so its wash covers the full width. */
+.commitRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 118px 88px 58px;
+  align-items: center;
+  gap: 14px;
+  height: 34px;
+  padding: 0 14px 0 var(--graph-width);
+  isolation: isolate;
+}
+
+/* The checked-out branch is the plain ground; only the others carry a tint. */
+.commitRow::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: color-mix(in srgb, var(--lane) var(--wash, 4%), transparent);
+  content: "";
+}
+
+.commitRow:hover::before {
+  background: color-mix(in srgb, var(--lane) 4%, var(--hover));
+}
+
+.commitRow.isSelected::before {
+  background: color-mix(in srgb, var(--lane) 7%, var(--selected));
+  box-shadow: inset 3px 0 var(--lane);
+}
+
+.commitList:focus-visible:has(.isSelected) {
+  outline: 0;
+}
+
+.commitList:focus-visible .commitRow.isSelected {
+  outline: 2px solid var(--lane);
+  outline-offset: -2px;
+}
+
+/* The canvas disc keeps lines away from the face, also while it is dimmed. */
+.commitNode {
+  position: absolute;
+  top: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--canvas);
+}
+
+.commitFace {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--lane);
+  border-radius: 50%;
+}
+
+.commitNode.isMerge {
+  width: 18px;
+  height: 18px;
+  margin: 4px;
+}
+
+.isMerge .commitFace {
+  border: 0;
+  color: var(--canvas);
+  background: var(--lane);
+}
+
+.isUncommitted .commitFace {
+  border-style: dashed;
+}
+
+.commitAvatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: var(--ink);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.commitAvatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Pointing at a branch in the graph dims every other one. Both numbers are
+   whole, so they differ by at least 1 for any branch but the focused one. */
+.graphLines path,
+.commitRow::before,
+.commitRow > :not(.commitNode),
+.commitFace {
+  transition: opacity 160ms ease-out;
+}
+
+.isFocusing .graphLines path,
+.isFocusing .commitRow::before,
+.isFocusing .commitRow > :not(.commitNode),
+.isFocusing .commitFace {
+  opacity: max(0.45, 1 - max(var(--branch) - var(--focused-branch), var(--focused-branch) - var(--branch)));
+}
+
+.commitRowText {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+/* The body wraps out of sight when the subject leaves it too little room. */
+.commitWords {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 9px;
+  min-width: 0;
+  height: 1.4em;
+  overflow: hidden;
+}
+
+.commitSubject {
+  max-width: 100%;
+}
+
+.isElsewhere .commitSubject {
+  color: color-mix(in srgb, var(--ink) 50%, var(--ink-2));
+}
+
+.commitBody {
+  flex: 1 0 120px;
+  color: var(--ink-3);
+}
+
+.commitRefs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 60%;
+}
+
+.commitRef {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 30px;
+  max-width: 200px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  color: var(--ink-2);
+  background: var(--selected);
+  font-size: var(--text-m);
+}
+
+.commitRef svg {
+  flex: none;
+}
+
+.commitRef.isBranch {
+  color: color-mix(in srgb, var(--lane) 75%, var(--ink));
+  background: color-mix(in srgb, var(--lane) 22%, var(--canvas));
+  font-weight: 500;
+}
+
+.commitRef.remote {
+  background: color-mix(in srgb, var(--lane) 11%, var(--canvas));
+  font-weight: 400;
+}
+
+.commitRef.current {
+  color: var(--canvas);
+  background: var(--lane);
+  font-weight: 600;
+}
+
+.commitRefsMore {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+}
+
+.commitAuthor {
+  color: var(--ink-2);
+  font-size: var(--text-m);
+}
+
+.commitDate {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.commitHash {
+  color: var(--ink-3);
+  font: var(--text-s) var(--mono);
+}
+
+@container (max-width: 640px) {
+  .commitRow {
+    grid-template-columns: minmax(0, 1fr) 82px;
+    gap: 10px;
+    padding-right: 8px;
+  }
+
+  .commitAuthor,
+  .commitHash,
+  .commitBody {
+    display: none;
+  }
+}
+
+@container (max-width: 330px) {
+  .commitRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .commitDate {
+    display: none;
+  }
+}
+
+.commitsLoading {
+  padding: 8px 14px;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.commitMenu {
+  position: fixed;
+  max-width: 320px;
+  outline: 0;
+}
+
+/* Diff of one working tree file */
+.fileDiffHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.fileDiffHeader h3 {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  font-weight: 400;
+}
+
+.fileDiffHeader h3 span {
+  flex: 0 1 auto;
+  color: var(--ink-3);
+}
+
+/* The directory gives way first. */
+.fileDiffHeader h3 strong {
+  flex: 0 0.001 auto;
+  font-weight: 600;
+}
+
+.fileDiffState {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+}
+
+/* Code tokens, for every view that shows code (src/lib/syntax.ts) */
+.tokenComment {
+  color: var(--ink-3);
+}
+
+.tokenKeyword {
+  color: color-mix(in srgb, var(--lane-1) 78%, var(--ink));
+}
+
+.tokenString {
+  color: color-mix(in srgb, var(--lane-2) 72%, var(--ink));
+}
+
+.tokenNumber {
+  color: color-mix(in srgb, var(--lane-4) 72%, var(--ink));
+}
+
+/* Diff */
+.diff {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--canvas);
+  font: var(--text-m) / 19px var(--mono);
+  tab-size: var(--diff-tab-width, 4);
+}
+
+.diffLines {
+  width: max-content;
+  min-width: 100%;
+  padding-bottom: 12px;
+}
+
+.diffLine {
+  --ground: transparent;
+
+  display: flex;
+  background: var(--ground);
+}
+
+.diffLine.addition {
+  --ground: var(--add-ground);
+}
+
+.diffLine.deletion {
+  --ground: var(--del-ground);
+}
+
+/* Stays in place while long lines scroll under it, so it needs the opaque
+   canvas below the line's translucent ground. */
+.diffGutter {
+  position: sticky;
+  left: 0;
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, calc(var(--diff-digits) * 1ch)) 1ch;
+  gap: 10px;
+  padding: 0 8px 0 14px;
+  color: var(--ink-3);
+  background: linear-gradient(var(--ground), var(--ground)) var(--canvas);
+  text-align: right;
+}
+
+.addition .diffMarker {
+  color: var(--add);
+}
+
+.deletion .diffMarker {
+  color: var(--del);
+}
+
+.diffLine code {
+  flex: 1;
+  padding-right: 16px;
+  white-space: pre;
+}
+
+.diffLine.hunk,
+.diffLine.meta {
+  min-height: 24px;
+  color: var(--ink-3);
+  background: var(--chrome);
+  line-height: 24px;
+}
+
+.diffLine.meta {
+  background: none;
+}
+
+.diffNote {
+  position: sticky;
+  left: 0;
+  padding: 0 14px;
+  white-space: pre;
+}
+
+.diffLine .trailingSpace {
+  background: color-mix(in srgb, var(--del) 30%, transparent);
+}
+
+.diffShowMore {
+  position: sticky;
+  left: 14px;
+  margin: 0 14px 14px;
+  font-family: var(--font);
+}

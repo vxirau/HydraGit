@@ -1,9 +1,12 @@
 [package]
 name = "hydragit"
 version = "0.1.0"
-description = "HydraGit desktop client"
+description = "A free, open-source Git client"
 authors = ["Victor Xirau Guardans"]
+license = "MIT"
+repository = "https://github.com/vxirau/HydraGit"
 edition = "2021"
+rust-version = "1.85"
 
 [lib]
 name = "hydragit_lib"
@@ -15,9 +18,19 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1.0.100"
 directories = "6.0.0"
-git2 = { version = "0.19", features = ["https", "ssh"] }
+# Vendored, and without network features (remotes go through the git CLI). Either
+# one could otherwise link to a Homebrew library that other machines do not have.
+git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
 rusqlite = { version = "0.37.0", features = ["bundled"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

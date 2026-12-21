@@ -1,0 +1,56 @@
+/* Every color, size, and radius in the app comes from here. The neutrals are true
+   grays, so green (from the HydraGit mark, #236147) keeps its meaning: the current
+   branch and the one primary action on screen. */
+:root {
+  color-scheme: dark;
+
+  --chrome: #1d1e20;
+  --canvas: #161719;
+  --raised: #27282b;
+  --well: #121315;
+  --line: #2c2d30;
+  --line-strong: #404247;
+
+  --ink: #e7e8ea;
+  --ink-2: #a8abb0;
+  --ink-3: #82868c;
+
+  --hover: rgb(255 255 255 / 5%);
+  --selected: rgb(255 255 255 / 10%);
+
+  --brand: #236147;
+  --brand-hover: #2b7356;
+  --green: #62ad88;
+
+  --add: #74b58f;
+  --add-ground: rgb(80 150 110 / 13%);
+  --del: #e5837a;
+  --del-ground: rgb(205 80 70 / 15%);
+  --warn: #dcae5b;
+  --warn-ground: rgb(220 174 91 / 11%);
+  --info: #86aedb;
+
+  /* Lane 0 is always the checked-out branch, lane 7 one that nobody can name. */
+  --lane-0: #5aae84;
+  --lane-1: #6a9ad6;
+  --lane-2: #d29b57;
+  --lane-3: #cf7893;
+  --lane-4: #58a9b5;
+  --lane-5: #a5ad5c;
+  --lane-6: #9785cb;
+  --lane-7: #858b94;
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --text-s: 11px;
+  --text-m: 12px;
+  --text-l: 13px;
+  --text-xl: 17px;
+
+  --row: 28px;
+  --control: 28px;
+  --radius: 6px;
+  --radius-l: 10px;
+
+  --float-shadow: 0 0 0 1px rgb(0 0 0 / 35%), 0 12px 32px rgb(0 0 0 / 42%);
+}

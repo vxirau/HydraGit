@@ -1,0 +1,350 @@
+.shell {
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr);
+  height: 100%;
+}
+
+/* Title bar: the repository tabs share it with the window controls. */
+.titleBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  background: var(--canvas);
+}
+
+:root[data-platform="mac"] .titleBar {
+  padding-left: 84px;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 64px;
+  max-width: 200px;
+  height: 28px;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+}
+
+.tab:hover {
+  background: var(--hover);
+}
+
+.tab.isActive {
+  color: var(--ink);
+  background: var(--selected);
+}
+
+.tab.isDragging {
+  opacity: 0.4;
+}
+
+.tab.isDropBefore::before,
+.tab.isDropAfter::after {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--green);
+  content: "";
+}
+
+.tab.isDropBefore::before {
+  left: -2px;
+}
+
+.tab.isDropAfter::after {
+  right: -2px;
+}
+
+.tabLabel {
+  flex: 1;
+  height: 100%;
+  padding: 0 4px 0 11px;
+}
+
+.tabClose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 5px;
+  border-radius: 4px;
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+.tab:hover .tabClose,
+.tab.isActive .tabClose,
+.tabClose:focus-visible {
+  opacity: 1;
+}
+
+.tabClose:hover {
+  color: var(--ink);
+  background: var(--selected);
+}
+
+.titleBarSpace {
+  flex: 1;
+  align-self: stretch;
+  min-width: 24px;
+}
+
+.popover {
+  position: relative;
+}
+
+.popover > .menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+}
+
+.popover.alignEnd > .menu {
+  right: 0;
+  left: auto;
+}
+
+.menuList {
+  max-height: min(52vh, 420px);
+  margin: 5px 0;
+  overflow-y: auto;
+}
+
+.menuLabel {
+  padding: 7px 9px 3px;
+  color: var(--ink-3);
+  font-size: var(--text-m);
+}
+
+.menuItemText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.menuItemText small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+
+.menuCheck {
+  flex: none;
+  color: var(--green);
+}
+
+.tabMenu .menu {
+  width: 260px;
+}
+
+.profileButton {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--control);
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+}
+
+.profileButton:hover,
+details[open] > .profileButton {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.profileMenu .menu {
+  width: 250px;
+}
+
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--brand);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Toolbar */
+.view {
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 8px;
+  border-block: 1px solid var(--line);
+  background: var(--chrome);
+}
+
+.toolbarSpace {
+  flex: 1;
+  min-width: 8px;
+}
+
+.toolbarDivider {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: var(--line-strong);
+}
+
+.toolbar .search {
+  width: 210px;
+  min-width: 120px;
+  margin-left: 6px;
+}
+
+.toolButton {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--control);
+  padding: 0 9px;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+}
+
+.toolButton:hover:not(:disabled),
+details[open] > .toolButton {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.toolButton:disabled {
+  opacity: 0.4;
+}
+
+.toolButton.hasWork {
+  color: var(--ink);
+}
+
+.toolButton .count {
+  color: var(--green);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.toolButton.needsReview {
+  color: var(--warn);
+  background: var(--warn-ground);
+}
+
+.branchButton {
+  max-width: 280px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.branchMenu .menu {
+  width: 320px;
+}
+
+/* Workspace: branches, history, changes */
+.workspace {
+  display: grid;
+  grid-template-columns: var(--left-width) 0 minmax(0, 1fr) 0 var(--right-width);
+  min-height: 0;
+}
+
+.workspace.isSidebarHidden {
+  grid-template-columns: 0 0 minmax(0, 1fr) 0 var(--right-width);
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--chrome);
+}
+
+.centerPane {
+  background: var(--canvas);
+}
+
+.resizeHandle {
+  position: relative;
+  z-index: 5;
+  outline: 0;
+}
+
+.resizeHandle::before {
+  position: absolute;
+  inset: 0 -4px;
+  cursor: col-resize;
+  content: "";
+}
+
+.resizeHandle::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: var(--line);
+  content: "";
+}
+
+.resizeHandle:hover::after,
+.resizeHandle:focus-visible::after,
+.resizeHandle.isDragging::after {
+  width: 2px;
+  background: var(--green);
+}
+
+.resizeHandle.isDisabled {
+  display: none;
+}
+
+/* A pane or view with nothing to list yet */
+.placeholder {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.placeholder h2 {
+  color: var(--ink);
+}
+
+@media (max-width: 1180px) {
+  .toolButton .toolLabel {
+    display: none;
+  }
+}

@@ -1,26 +1,16 @@
+use crate::commands::profiles::upsert_integration;
 use crate::models::{
     GitHost, IntegrationProvider, PersistedState, Profile, ProviderIntegration,
     default_integrations,
 };
 use crate::state::{AppState, Store, normalize_repo_path};
-use crate::{APP_AUTHOR, APP_ORG};
+use crate::paths;
 use anyhow::Result;
-use directories::ProjectDirs;
-use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
 use super::source::{self, ImportSource};
 use super::{gitkraken, gitnuro, lithiumgit, sourcegit};
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ImportResult {
-    pub state: PersistedState,
-    pub source_key: String,
-    pub imported_profiles: usize,
-    pub imported_tabs: usize,
-    pub skipped_paths: Vec<String>,
-}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ImportRequest {
@@ -112,8 +102,8 @@ pub fn list_import_sources() -> Vec<ImportSourceInfo> {
 }
 
 pub async fn preview_import(source_key: String) -> Result<source::ImportData, String> {
-    let home_dir = std::env::var_os("HOME")
-        .map(PathBuf::from)
+    let home_dir = directories::BaseDirs::new()
+        .map(|dirs| dirs.home_dir().to_path_buf())
         .ok_or_else(|| "Unable to determine the current home directory".to_owned())?;
 
     let source = find_import_source(&source_key)
@@ -135,57 +125,48 @@ pub async fn apply_imports(
     state: State<'_, AppState>,
     input: BatchImportRequest,
 ) -> Result<BatchImportResult, String> {
-    let mut store = state
-        .store
-        .lock()
-        .map_err(|_| "State lock poisoned".to_owned())?;
+    let mut store = state.lock();
+    store.transaction(|store| {
+        let mut first_imported_profile_id = None;
+        let mut imported_profiles = 0usize;
+        let mut imported_tabs = 0usize;
+        let mut skipped_paths = Vec::new();
+        let mut results = Vec::new();
 
-    let mut first_imported_profile_id = None;
-    let mut imported_profiles = 0usize;
-    let mut imported_tabs = 0usize;
-    let mut skipped_paths = Vec::new();
-    let mut results = Vec::new();
+        for request in input.imports {
+            let result = apply_single_import(store, request, &mut first_imported_profile_id)?;
+            imported_profiles += result.imported_profiles;
+            imported_tabs += result.imported_tabs;
+            skipped_paths.extend(result.skipped_paths.iter().cloned());
 
-    for request in input.imports {
-        let result = apply_single_import(&mut store, request, &mut first_imported_profile_id)
-            .map_err(|error| error.to_string())?;
-        imported_profiles += result.imported_profiles;
-        imported_tabs += result.imported_tabs;
-        skipped_paths.extend(result.skipped_paths.iter().cloned());
-
-        if result.imported_profiles > 0
-            || result.imported_tabs > 0
-            || !result.skipped_paths.is_empty()
-        {
-            results.push(ImportResultSummary {
-                source_key: result.source_key,
-                imported_profiles: result.imported_profiles,
-                imported_tabs: result.imported_tabs,
-                skipped_paths: result.skipped_paths,
-            });
+            if result.imported_profiles > 0
+                || result.imported_tabs > 0
+                || !result.skipped_paths.is_empty()
+            {
+                results.push(result);
+            }
         }
-    }
 
-    if let Some(first_profile_id) = first_imported_profile_id {
-        store.persisted.active_profile_id = Some(first_profile_id);
-    }
+        if let Some(first_profile_id) = first_imported_profile_id {
+            store.persisted.active_profile_id = Some(first_profile_id);
+        }
 
-    store.save().map_err(|error| error.to_string())?;
-
-    Ok(BatchImportResult {
-        state: store.persisted.clone(),
-        imported_profiles,
-        imported_tabs,
-        skipped_paths,
-        results,
+        Ok(BatchImportResult {
+            state: store.persisted.clone(),
+            imported_profiles,
+            imported_tabs,
+            skipped_paths,
+            results,
+        })
     })
+    .map_err(crate::commands::display_error)
 }
 
 fn apply_single_import(
     store: &mut Store,
     input: ImportRequest,
     first_imported_profile_id: &mut Option<String>,
-) -> Result<ImportResult> {
+) -> Result<ImportResultSummary> {
     use crate::git::utils::validate_repo;
 
     let import_snapshot = input.clone();
@@ -240,10 +221,8 @@ fn apply_single_import(
             );
         }
 
+        let id = store.persisted.alloc_id("profile");
         let profile = Profile {
-            id: store.persisted.alloc_id("profile"),
-            name: imported.name.trim().to_owned(),
-            profile_avatar_path: String::new(),
             host: imported.host,
             host_domain: imported.host_domain.trim().to_owned(),
             author_name: imported.author_name.trim().to_owned(),
@@ -251,13 +230,10 @@ fn apply_single_import(
             use_ssh_agent: imported.use_ssh_agent,
             ssh_private_key_path: imported.ssh_private_key_path.clone(),
             ssh_public_key_path: imported.ssh_public_key_path.clone(),
-            use_git_credential_manager: false,
-            ssh_command: String::new(),
             integrations,
             source: Some(format!("{source_key}_import")),
             source_ref: Some(imported.source_ref.clone()),
-            tabs: Vec::new(),
-            active_tab_id: None,
+            ..Profile::new(id, imported.name.trim().to_owned())
         };
         store.persisted.profiles.push(profile);
         let profile_idx = store.persisted.profiles.len() - 1;
@@ -277,8 +253,7 @@ fn apply_single_import(
 
     archive_import_snapshot(&source_key, &import_snapshot, &skipped_paths)?;
 
-    Ok(ImportResult {
-        state: store.persisted.clone(),
+    Ok(ImportResultSummary {
         source_key,
         imported_profiles,
         imported_tabs,
@@ -291,11 +266,11 @@ fn archive_import_snapshot(
     request: &ImportRequest,
     skipped_paths: &[String],
 ) -> Result<()> {
-    let Some(project_dirs) = ProjectDirs::from("com", APP_ORG, APP_AUTHOR) else {
+    let Some(config_dir) = paths::config_dir() else {
         return Ok(());
     };
 
-    let imports_dir = project_dirs.config_dir().join("imports").join(source_key);
+    let imports_dir = config_dir.join("imports").join(source_key);
     std::fs::create_dir_all(&imports_dir)?;
 
     let timestamp = SystemTime::now()
@@ -314,23 +289,4 @@ fn archive_import_snapshot(
 
     std::fs::write(&archive_path, serde_json::to_string_pretty(&payload)?)?;
     Ok(())
-}
-
-fn upsert_integration(integrations: &mut Vec<ProviderIntegration>, next: ProviderIntegration) {
-    if let Some(existing) = integrations
-        .iter_mut()
-        .find(|integration| integration.provider == next.provider)
-    {
-        *existing = next;
-        return;
-    }
-
-    integrations.push(next);
-    integrations.sort_by_key(|integration| {
-        use crate::models::ALL_INTEGRATION_PROVIDERS;
-        ALL_INTEGRATION_PROVIDERS
-            .iter()
-            .position(|provider| provider == &integration.provider)
-            .unwrap_or(usize::MAX)
-    });
 }

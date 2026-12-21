@@ -125,7 +125,7 @@ fn load_import_data(home_dir: &Path) -> Result<ImportData> {
                 .full_path
                 .as_deref()
                 .or(repo.path.as_deref())
-                .map(|p| normalize_path(p))
+                .map(normalize_path)
                 .unwrap_or_default();
             let normalized = normalize_path(&path);
             if normalized.is_empty() || !seen.insert(normalized.clone()) {

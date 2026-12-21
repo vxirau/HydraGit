@@ -1,3 +1,4 @@
+import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import type { RepoTab } from "../../types";
 import { useDismissibleDetails } from "../../hooks/useDismissibleDetails";
@@ -76,169 +77,128 @@ export function RepoTabBar({
   }
 
   return (
-    <section className="repoRail">
+    <>
       <div
-        className="repoTabs"
+        className="tabs"
+        role="tablist"
+        aria-label="Repositories"
         onDragOver={(event) => {
-          if (!isInternalTabDrag(event) || tabs.length === 0) {
-            return;
-          }
+          if (!isInternalTabDrag(event) || tabs.length === 0) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "move";
-          if (event.target === event.currentTarget) {
-            setDropTarget({ tabId: null, placement: "after" });
-          }
         }}
         onDrop={(event) => {
           const tabId = draggedTabId;
-          if (!isInternalTabDrag(event) || !tabId) {
-            return;
-          }
+          if (!isInternalTabDrag(event) || !tabId) return;
           event.preventDefault();
           onReorderTab(tabId, null, true);
           clearDragState();
         }}
       >
-        {tabs.map((tab) => (
-          <div
-            key={tab.id}
-            className={[
-              "repoTab",
-              tab.id === activeTabId && !newTabActive ? "isActive" : "",
-              draggedTabId === tab.id ? "isDragging" : "",
-              dropTarget?.tabId === tab.id && dropTarget.placement === "before" ? "isDropBefore" : "",
-              dropTarget?.tabId === tab.id && dropTarget.placement === "after" ? "isDropAfter" : "",
-            ].filter(Boolean).join(" ")}
-            onDragOver={(event) => {
-              if (!isInternalTabDrag(event) || draggedTabId === tab.id) {
-                return;
-              }
-              event.preventDefault();
-              event.stopPropagation();
-              event.dataTransfer.dropEffect = "move";
-              setDropTarget({ tabId: tab.id, placement: resolvePlacement(event) });
-            }}
-            onDrop={(event) => handleTabDrop(event, tab.id)}
-          >
-            <button
-              className="repoTabButton"
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeTabId && !newTabActive;
+          return (
+            <div
+              key={tab.id}
+              className={[
+                "tab",
+                isActive ? "isActive" : "",
+                draggedTabId === tab.id ? "isDragging" : "",
+                dropTarget?.tabId === tab.id && dropTarget.placement === "before" ? "isDropBefore" : "",
+                dropTarget?.tabId === tab.id && dropTarget.placement === "after" ? "isDropAfter" : "",
+              ].filter(Boolean).join(" ")}
               draggable
               onDragStart={(event) => {
-                setDraggedTabId(tab.id);
-                setDropTarget({ tabId: tab.id, placement: "after" });
                 event.dataTransfer.effectAllowed = "move";
                 event.dataTransfer.setData(tabDragType, tab.id);
                 event.dataTransfer.setData("text/plain", tab.id);
+                // WebKit cancels the drag if the DOM mutates during dragstart,
+                // so the re-rendering state update must wait one frame.
+                requestAnimationFrame(() => setDraggedTabId(tab.id));
               }}
               onDragEnd={clearDragState}
-              onClick={() => onSelectTab(tab.id)}
-              title={tab.path}
+              onDragOver={(event) => {
+                if (!isInternalTabDrag(event) || draggedTabId === tab.id) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.dataTransfer.dropEffect = "move";
+                setDropTarget({ tabId: tab.id, placement: resolvePlacement(event) });
+              }}
+              onDrop={(event) => handleTabDrop(event, tab.id)}
+              onAuxClick={(event) => {
+                if (event.button === 1) onCloseTab(tab.id);
+              }}
             >
-              <span className="repoTabIcon" aria-hidden="true">
-                <RepoIcon />
-              </span>
-              <span className="repoTabLabel">{tab.name}</span>
-            </button>
-            <button
-              className="repoTabClose"
-              onDragStart={(event) => event.preventDefault()}
-              onClick={() => onCloseTab(tab.id)}
-              title={`Close ${tab.name}`}
-              aria-label={`Close ${tab.name}`}
-            >
-              x
-            </button>
-          </div>
-        ))}
-        <button
-          className={`repoNewTab ${newTabActive ? "isActive" : ""} ${dropTarget?.tabId == null && draggedTabId ? "isDropAfter" : ""}`}
-          onClick={onOpenNewTab}
-          aria-label="Open new tab"
-          title="New Tab"
-        >
-          <PlusIcon />
-        </button>
+              <button
+                className="tabLabel truncate"
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => onSelectTab(tab.id)}
+                title={tab.path}
+              >
+                {tab.name}
+              </button>
+              <button
+                className="tabClose"
+                type="button"
+                onClick={() => onCloseTab(tab.id)}
+                aria-label={`Close ${tab.name}`}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          );
+        })}
       </div>
-      <div className="repoTabMenuWrapper">
-        <details ref={detailsRef} className="repoTabMenu">
-        <summary className="repoTabMenuTrigger" aria-label="Search open tabs" title="Open tab list">
-          <ChevronDownIcon />
-        </summary>
-        <div className="repoTabMenuCard">
-          <input
-            className="repoTabMenuSearch"
-            type="search"
-            value={tabQuery}
-            onChange={(event) => setTabQuery(event.target.value)}
-            placeholder="Search tabs"
-            autoFocus
-          />
-          <div className="repoTabMenuList">
-            {filteredTabs.length === 0 ? (
-              <div className="repoTabMenuEmpty">No matching tabs</div>
-            ) : (
-              filteredTabs.map((tab) => (
-                <div
+      <button
+        className="iconButton"
+        type="button"
+        onClick={onOpenNewTab}
+        aria-label="New tab"
+        aria-pressed={newTabActive}
+        title="New tab"
+      >
+        <Plus size={16} />
+      </button>
+      {/* Only useful once tabs start running out of room. */}
+      {tabs.length > 5 ? (
+        <details ref={detailsRef} className="popover tabMenu">
+          <summary className="iconButton" aria-label="All tabs" title="All tabs">
+            <ChevronDown size={16} />
+          </summary>
+          <div className="menu">
+            <label className="search">
+              <Search size={14} />
+              <input
+                value={tabQuery}
+                onChange={(event) => setTabQuery(event.target.value)}
+                placeholder="Find a tab"
+                aria-label="Find a tab"
+                autoFocus
+              />
+            </label>
+            <div className="menuList">
+              {filteredTabs.map((tab) => (
+                <button
                   key={tab.id}
-                  className={`repoTabMenuItem ${tab.id === activeTabId && !newTabActive ? "isActive" : ""}`}
+                  className="menuItem"
+                  type="button"
+                  title={tab.path}
+                  onClick={() => {
+                    onSelectTab(tab.id);
+                    closeMenu();
+                  }}
                 >
-                  <button
-                    className="repoTabMenuItemButton"
-                    type="button"
-                    onClick={() => {
-                      onSelectTab(tab.id);
-                      closeMenu();
-                    }}
-                    title={tab.path}
-                  >
-                    <span className="repoTabIcon" aria-hidden="true">
-                      <RepoIcon />
-                    </span>
-                    <span className="repoTabMenuItemLabel">{tab.name}</span>
-                  </button>
-                  <button
-                    className="repoTabMenuItemClose"
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onCloseTab(tab.id);
-                    }}
-                    aria-label={`Close ${tab.name}`}
-                    title={`Close ${tab.name}`}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))
-            )}
+                  <span className="menuItemText truncate">{tab.name}</span>
+                  {tab.id === activeTabId && !newTabActive ? <Check size={15} className="menuCheck" /> : null}
+                </button>
+              ))}
+              {filteredTabs.length === 0 ? <div className="menuLabel">No matching tabs</div> : null}
+            </div>
           </div>
-        </div>
-      </details>
-      </div>
-    </section>
-  );
-}
-
-function RepoIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M7 4.5h5l2 2H17A2.5 2.5 0 0 1 19.5 9v8A2.5 2.5 0 0 1 17 19.5H7A2.5 2.5 0 0 1 4.5 17V7A2.5 2.5 0 0 1 7 4.5Z" />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
-
-function ChevronDownIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="m6 9 6 6 6-6" />
-    </svg>
+        </details>
+      ) : null}
+    </>
   );
 }

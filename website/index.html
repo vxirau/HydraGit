@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HydraGit — A fast, focused Git client.</title>
+    <meta name="description" content="HydraGit is a fast, free and open-source Git client for macOS, Windows and Linux. Visual history, tabbed repositories and a three-pane conflict resolver, with no account required." />
+    <meta name="theme-color" content="#1b1d23" />
+    <link rel="icon" type="image/png" href="./hydragit.png" />
+    <script>document.documentElement.classList.add("js");</script>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="container navInner">
+        <a class="brand" href="#top" aria-label="HydraGit home">
+          <img src="./hydragit.png" alt="" width="32" height="32" />
+          <span>HydraGit</span>
+        </a>
+        <nav class="navLinks" aria-label="Main navigation">
+          <a href="#product">Product</a>
+          <a href="#conflicts">Conflict resolver</a>
+          <a href="#open-source">Open source</a>
+        </nav>
+        <a class="navCta" href="#download">
+          <span>Get HydraGit</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v9m0 0 3.5-3.5M8 11 4.5 7.5M3 14h10" /></svg>
+        </a>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="container heroInner">
+          <div class="heroCopy">
+            <p class="eyebrow reveal">Free and open-source Git client</p>
+            <h1 class="reveal">A desktop Git client for everyday work.</h1>
+            <p class="heroSub reveal">
+              Read commit history, move between repositories, stage changes, and resolve
+              conflicts in one native app. No product account or subscription required.
+            </p>
+            <div class="heroActions reveal">
+              <a class="btn btnPrimary" href="#download">
+                <span>Get HydraGit</span>
+                <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5v9m0 0 3.5-3.5M9 11.5 5.5 8M3 15h12" /></svg>
+              </a>
+              <a class="btn btnGhost" href="https://github.com/vxirau/HydraGit" target="_blank" rel="noopener">
+                <svg class="githubIcon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" /></svg>
+                <span>View on GitHub</span>
+              </a>
+            </div>
+            <ul class="proofList reveal" aria-label="Product highlights">
+              <li>macOS · Windows · Linux</li>
+              <li>Native Rust core</li>
+              <li>MIT licensed</li>
+            </ul>
+          </div>
+
+          <div class="productStage reveal" aria-hidden="true">
+            <div class="appWindow">
+              <div class="windowBar">
+                <div class="repoTabs">
+                  <div class="repoTab active"><img src="./hydragit.png" alt="" /> HydraGit <span>×</span></div>
+                  <div class="repoTab">portfolio <span>×</span></div>
+                  <div class="newTab" aria-hidden="true">+</div>
+                </div>
+                <div class="windowProfile">VX</div>
+              </div>
+              <div class="appToolbar">
+                <div class="toolbarContext"><small>Repository</small><strong>HydraGit</strong></div>
+                <div class="toolbarContext"><small>Branch</small><strong>main</strong></div>
+                <div class="toolbarContext syncContext"><small>Synchronization</small><strong><i></i> Up to date</strong></div>
+                <div class="toolbarActions"><span>↻ Fetch</span><span>↓ Pull</span><span>↑ Push</span></div>
+              </div>
+              <div class="appBody">
+                <aside class="repoSidebar">
+                  <p class="uiLabel">REPOSITORY</p>
+                  <div class="sidebarItem active"><span class="branchGlyph">⑂</span> History</div>
+                  <div class="sidebarItem"><span>◫</span> Changes <b>3</b></div>
+                  <p class="uiLabel branchLabel">BRANCHES <b>4</b></p>
+                  <div class="sidebarItem activeBranch"><span>⌁</span> main</div>
+                  <div class="sidebarItem"><span>⌁</span> feature/site</div>
+                  <div class="sidebarItem dim"><span>☁</span> origin/main</div>
+                </aside>
+                <section class="historyPanel">
+                  <div class="historyHead">
+                    <div><strong>History</strong><small>120 commits</small></div>
+                    <span class="searchPill">⌕&nbsp; Search commits</span>
+                  </div>
+                  <div class="activityChart" aria-hidden="true">
+                    <span style="--h: 24%"></span><span style="--h: 45%"></span><span style="--h: 34%"></span><span style="--h: 68%"></span><span style="--h: 48%"></span><span style="--h: 82%"></span><span style="--h: 58%"></span><span style="--h: 72%"></span><span style="--h: 38%"></span><span style="--h: 63%"></span><span style="--h: 44%"></span><span style="--h: 88%"></span><span style="--h: 54%"></span><span style="--h: 70%"></span><span style="--h: 46%"></span><span style="--h: 30%"></span><span style="--h: 61%"></span><span style="--h: 77%"></span><span style="--h: 50%"></span><span style="--h: 92%"></span><span style="--h: 66%"></span><span style="--h: 41%"></span><span style="--h: 74%"></span><span style="--h: 57%"></span><span style="--h: 33%"></span><span style="--h: 68%"></span><span style="--h: 84%"></span><span style="--h: 52%"></span>
+                  </div>
+                  <div class="commitTable">
+                    <div class="commitRow selected">
+                      <div class="graphCell"><i class="rail railMain"></i><i class="node nodeMain"></i></div>
+                      <div class="commitMessage"><strong>Polish landing page and release flow</strong><small><em>main</em><em>origin/main</em></small></div>
+                      <span class="commitAuthor">Victor</span><span class="commitTime">now</span>
+                    </div>
+                    <div class="commitRow">
+                      <div class="graphCell"><i class="rail railMain"></i><i class="rail railPink"></i><i class="node nodeMain"></i></div>
+                      <div class="commitMessage"><strong>Add branch grouping to repository tree</strong><small><em class="pink">feature/site</em></small></div>
+                      <span class="commitAuthor">Victor</span><span class="commitTime">18m</span>
+                    </div>
+                    <div class="commitRow">
+                      <div class="graphCell"><i class="rail railMain"></i><i class="rail railPink curve"></i><i class="node nodePink"></i></div>
+                      <div class="commitMessage"><strong>Refine commit inspector details</strong><small></small></div>
+                      <span class="commitAuthor">Alex</span><span class="commitTime">1h</span>
+                    </div>
+                    <div class="commitRow">
+                      <div class="graphCell"><i class="rail railMain"></i><i class="node nodeMain"></i></div>
+                      <div class="commitMessage"><strong>Resolve startup state edge cases</strong><small></small></div>
+                      <span class="commitAuthor">Victor</span><span class="commitTime">3h</span>
+                    </div>
+                    <div class="commitRow faint">
+                      <div class="graphCell"><i class="rail railMain"></i><i class="node nodeMain"></i></div>
+                      <div class="commitMessage"><strong>Improve diff navigation</strong><small></small></div>
+                      <span class="commitAuthor">Sam</span><span class="commitTime">1d</span>
+                    </div>
+                  </div>
+                </section>
+                <aside class="commitInspector">
+                  <p class="uiLabel">COMMIT</p>
+                  <h3>Polish landing page and release flow</h3>
+                  <div class="commitMeta"><span class="avatar">VX</span><div><strong>Victor</strong><small>just now · 81bc2f</small></div></div>
+                  <div class="statLine"><span>4 files changed</span><b>+128</b><i>−34</i></div>
+                  <div class="fileList"><span><i>H</i> index.html <b>+58</b></span><span><i>C</i> style.css <b>+66</b></span><span><i>J</i> downloads.js <b>+4</b></span></div>
+                </aside>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="featureSection" id="product">
+        <div class="container">
+          <div class="sectionIntro reveal">
+            <p class="eyebrow">Core workflows</p>
+            <h2>The parts of Git you use every day.</h2>
+            <p>HydraGit is organized around repositories, branches, history, and working-tree changes.</p>
+          </div>
+          <div class="featureGrid">
+            <article class="featureCard featureLarge reveal">
+              <div class="featureCopy">
+                <p class="featureNumber">HISTORY</p>
+                <h3>Readable commit history</h3>
+                <p>Follow branch lanes, merge points, local refs, and remote refs in a dense graph built from real repository history.</p>
+              </div>
+              <div class="graphDemo" aria-hidden="true">
+                <div class="graphRefs"><span>main</span><span>origin/main</span></div>
+                <div class="graphRows">
+                  <div><i class="gLine green"></i><b class="gNode green"></b><span>Merge feature/sidebar</span><small>2m</small></div>
+                  <div><i class="gLine green"></i><i class="gLine purple split"></i><b class="gNode purple"></b><span>Add grouped branches</span><small>14m</small></div>
+                  <div><i class="gLine green"></i><i class="gLine purple"></i><b class="gNode green"></b><span>Update graph traversal</span><small>1h</small></div>
+                  <div><i class="gLine green"></i><i class="gLine purple merge"></i><b class="gNode purple"></b><span>Fix detached HEAD state</span><small>3h</small></div>
+                </div>
+              </div>
+            </article>
+            <article class="featureCard reveal">
+              <div class="featureCopy">
+                <p class="featureNumber">REPOSITORY TABS</p>
+                <h3>Multiple repos, one window</h3>
+                <p>Keep several repositories open and switch context without reopening folders or losing your current view.</p>
+              </div>
+              <div class="tabDemo" aria-hidden="true">
+                <span class="active"><img src="./hydragit.png" alt="" /> HydraGit <i>×</i></span>
+                <span><b>W</b> website <i>×</i></span>
+                <span><b>S</b> side-project <i>×</i></span>
+                <span class="plus">+</span>
+              </div>
+            </article>
+            <article class="featureCard reveal">
+              <div class="featureCopy">
+                <p class="featureNumber">WORKING TREE</p>
+                <h3>Focused staging and diffs</h3>
+                <p>Review changed files, inspect diffs, stage what belongs, and commit from the same workspace.</p>
+              </div>
+              <div class="diffDemo" aria-hidden="true">
+                <div class="diffHead"><span>style.css</span><small><b>+18</b> <i>−6</i></small></div>
+                <pre><span class="ctx">  .commitRow {</span>
+<span class="del">−   color: #8b94a7;</span>
+<span class="add">+   color: var(--ink-soft);</span>
+<span class="add">+   border-radius: 10px;</span>
+<span class="ctx">  }</span></pre>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="conflicts" id="conflicts">
+        <div class="container conflictsInner">
+          <div class="conflictsCopy reveal">
+            <p class="eyebrow eyebrowLight">Three-pane resolver</p>
+            <h2>Resolve conflicts without leaving the app.</h2>
+            <p>Compare yours and theirs beside an editable result. Move through each conflict, accept either side, and review the final file before applying it.</p>
+            <ul class="checkList">
+              <li><span>✓</span> Previous and next conflict navigation</li>
+              <li><span>✓</span> Editable result, not only pick-a-side</li>
+              <li><span>✓</span> Visible per-chunk resolution status</li>
+            </ul>
+          </div>
+          <div class="mergeWindow reveal" aria-hidden="true">
+            <div class="mergeTop"><span>Resolve conflicts</span><small>1 of 3 files</small><b>2 unresolved</b></div>
+            <div class="mergeTabs"><span class="active">Yours</span><span>Theirs</span><span>Result</span></div>
+            <div class="mergePanes" aria-hidden="true">
+              <pre><small>41</small> const theme = {
+<small>42</small>   surface: "#242832",
+<small>43</small>   accent: "#73d18f",
+<small>44</small> };</pre>
+              <pre><small>41</small> const theme = {
+<small>42</small>   surface: "#1f232b",
+<small>43</small>   accent: "#89d4ff",
+<small>44</small> };</pre>
+              <pre class="resultPane"><small>41</small> const theme = {
+<small>42</small>   surface: "#242832",
+<small>43</small>   accent: "#73d18f",
+<small>44</small> };</pre>
+            </div>
+            <div class="mergeActions"><span>← Previous</span><span>Next →</span><span class="applyButton">Apply resolution</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="openSource" id="open-source">
+        <div class="container openSourceInner">
+          <div class="sourceMark reveal" aria-hidden="true">
+            <img src="./hydragit.png" alt="" />
+          </div>
+          <div class="sourceCopy reveal">
+            <p class="eyebrow">Open source</p>
+            <h2>Free to use. Free to inspect.</h2>
+            <p>HydraGit is MIT licensed and works with the Git and SSH configuration already on your machine. There is no HydraGit account or paid tier.</p>
+            <a class="textLink" href="https://github.com/vxirau/HydraGit" target="_blank" rel="noopener">Explore the source <span>↗</span></a>
+          </div>
+          <dl class="sourceFacts reveal">
+            <div><dt>License</dt><dd>MIT</dd></div>
+            <div><dt>Core</dt><dd>Rust</dd></div>
+            <div><dt>Runtime</dt><dd>Native</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="download" id="download">
+        <div class="container downloadInner">
+          <p class="eyebrow eyebrowLight reveal">Download</p>
+          <h2 class="reveal">Get HydraGit</h2>
+          <p class="downloadSub reveal" id="releaseInfo" aria-live="polite">Checking the latest public release…</p>
+          <div class="downloadGrid" id="downloadGrid" hidden>
+            <a class="dlCard reveal" data-os="mac" data-arch="arm64" href="#" hidden><span class="dlIcon">⌘</span><span><b>macOS</b><small>Apple Silicon · DMG</small></span><i>↓</i></a>
+            <a class="dlCard reveal" data-os="mac" data-arch="x64" href="#" hidden><span class="dlIcon">⌘</span><span><b>macOS</b><small>Intel · DMG</small></span><i>↓</i></a>
+            <a class="dlCard reveal" data-os="win" data-arch="x64" href="#" hidden><span class="dlIcon">⊞</span><span><b>Windows</b><small>64-bit · MSI</small></span><i>↓</i></a>
+            <a class="dlCard reveal" data-os="linux" data-arch="x64" href="#" hidden><span class="dlIcon">⌁</span><span><b>Linux</b><small>64-bit · AppImage</small></span><i>↓</i></a>
+          </div>
+          <div class="releaseFallback reveal" id="releaseFallback">
+            <div>
+              <span class="statusDot"></span>
+              <p><strong>Public builds are coming.</strong><small>HydraGit is already available to build and inspect on GitHub.</small></p>
+            </div>
+            <a href="https://github.com/vxirau/HydraGit" target="_blank" rel="noopener">Build from source <span>↗</span></a>
+          </div>
+          <p class="downloadAlt reveal">
+            Looking for every format? Visit the
+            <a id="releasesLink" href="https://github.com/vxirau/HydraGit/releases" target="_blank" rel="noopener">Releases page</a>.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footerInner">
+        <a class="footerBrand" href="#top"><img src="./hydragit.png" alt="" width="28" height="28" /><span><b>HydraGit</b><small>A fast, focused Git client.</small></span></a>
+        <span class="footerNote">Free forever · MIT licensed</span>
+        <nav class="footerLinks" aria-label="Footer navigation">
+          <a href="https://github.com/vxirau/HydraGit" target="_blank" rel="noopener">GitHub ↗</a>
+          <a href="https://github.com/vxirau/HydraGit/releases" target="_blank" rel="noopener">Releases ↗</a>
+          <a href="https://github.com/vxirau/HydraGit/issues" target="_blank" rel="noopener">Issues ↗</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script src="./downloads.js"></script>
+    <script>
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reducedMotion || !("IntersectionObserver" in window)) {
+        document.querySelectorAll(".reveal").forEach((el) => el.classList.add("in"));
+      } else {
+        const observer = new IntersectionObserver(
+          (entries) => entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("in");
+              observer.unobserve(entry.target);
+            }
+          }),
+          { threshold: 0.1, rootMargin: "0px 0px -40px" }
+        );
+        document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
+      }
+    </script>
+  </body>
+</html>

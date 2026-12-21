@@ -135,13 +135,7 @@ fn read_paths_from_table(connection: &rusqlite::Connection, table: &str) -> Resu
     let mut stmt = connection.prepare(&query)?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
 
-    let mut paths = Vec::new();
-    for row in rows {
-        if let Ok(path) = row {
-            paths.push(path);
-        }
-    }
-    Ok(paths)
+    Ok(rows.flatten().collect())
 }
 
 fn infer_host_from_repos(repo_paths: &[String]) -> (GitHost, String) {

@@ -29,6 +29,30 @@ pub struct Profile {
     pub active_tab_id: Option<String>,
 }
 
+impl Profile {
+    pub fn new(id: String, name: String) -> Self {
+        Self {
+            id,
+            name,
+            profile_avatar_path: String::new(),
+            host: super::GitHost::default(),
+            host_domain: String::new(),
+            author_name: String::new(),
+            author_email: String::new(),
+            use_ssh_agent: false,
+            ssh_private_key_path: String::new(),
+            ssh_public_key_path: String::new(),
+            use_git_credential_manager: false,
+            ssh_command: String::new(),
+            integrations: default_integrations(),
+            source: None,
+            source_ref: None,
+            tabs: Vec::new(),
+            active_tab_id: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecentRepo {
     pub name: String,

@@ -31,7 +31,7 @@ When Git operations fail, the user must see the real command outcome instead of 
 - Git operations delegated to system `git` instead of a partial reimplementation
 - Profile model designed around separate tab sets
 - Toolbar and three-pane layout modeled after Git client expectations
-- Persistence stored in a JSON state file under the app config directory
+- Persistence stored in a SQLite database under the app config directory (see config-storage.md)
 - Conflict handling split into a fast conflict-file list and a heavier IntelliJ-style merge panel on demand
 
 ## Why the system Git path was chosen first
@@ -49,8 +49,6 @@ That is more important for a first working build than replacing every operation 
 
 - diffs and hunk staging
 - stash list and apply/pop flows
-- merge/rebase/cherry-pick tooling beyond the current conflict resolver
-- remote branch discovery and tracking checkout
-- richer graph rendering with lane coloring and selection
+- starting merges and rebases from the graph
 - provider integrations for GitHub and GitLab metadata
-- command palette and keyboard shortcuts
+- command palette

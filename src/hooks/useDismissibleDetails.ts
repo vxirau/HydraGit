@@ -5,13 +5,12 @@ export function useDismissibleDetails(
   onDismiss?: () => void,
 ) {
   useEffect(() => {
-    const node = ref.current;
-    if (!node) {
-      return;
-    }
+    // Read the element on each event: the menu may mount after this effect runs.
+    const openNode = () => (ref.current?.open ? ref.current : null);
 
     const close = () => {
-      if (!node.open) {
+      const node = openNode();
+      if (!node) {
         return;
       }
       node.open = false;
@@ -19,7 +18,8 @@ export function useDismissibleDetails(
     };
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (!node.open) {
+      const node = openNode();
+      if (!node) {
         return;
       }
       const target = event.target;
@@ -30,7 +30,8 @@ export function useDismissibleDetails(
     };
 
     const handleFocusIn = (event: FocusEvent) => {
-      if (!node.open) {
+      const node = openNode();
+      if (!node) {
         return;
       }
       const target = event.target;
